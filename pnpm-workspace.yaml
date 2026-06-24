@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# esbuild (used by Vite/Vitest) needs its postinstall to place its native
+# binary. Allow it explicitly so installs are non-interactive and reproducible.
+allowBuilds:
+  esbuild: true

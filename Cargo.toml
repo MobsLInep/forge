@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = [
+    "services/api",
+    "services/sync",
+]
+# The Tauri desktop crate has its own toolchain/deps and is built via the Tauri
+# CLI, not the backend workspace. Keep it out so `cargo` at the root never
+# requires the desktop system libraries (webkit2gtk, etc.).
+exclude = [
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.77"
+repository = "https://github.com/forge/forge"
+
+[workspace.dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
