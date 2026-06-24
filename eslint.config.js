@@ -14,6 +14,7 @@ export default tseslint.config(
       '**/target/**',
       '**/node_modules/**',
       '**/src-tauri/**',
+      '**/e2e/**',
       '**/*.config.js',
       '**/*.config.ts',
     ],

@@ -15,5 +15,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: true,
+    // Unit/component tests live in src. Playwright e2e specs (e2e/) are run
+    // separately via `test:e2e`, not Vitest.
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
   },
 });
