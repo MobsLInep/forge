@@ -51,8 +51,8 @@ forge/
 
 ## Phase plan
 
-- **Phase 0 — Scaffolding (current).** Monorepo, toolchains, CI, empty health endpoint, docker-compose, docs. No features. Everything green.
-- **Phase 1 — Foundations.** DB schema + migrations, auth (GitHub OAuth + JWT), shared API client wired to a real `users`/`projects` endpoint, app shell with routing.
+- **Phase 0 — Scaffolding (done).** Monorepo, toolchains, CI, empty health endpoint, docker-compose, docs. No features. Everything green.
+- **Phase 1 — Foundations (current).** DB schema + migrations, auth (GitHub OAuth + JWT), shared API client wired to a real `users`/`projects` endpoint, app shell with routing. _Backend slice landed:_ SQLx migrations (`services/api/migrations`), Argon2 + JWT auth with a workspace-scoping extractor, workspace-scoped CRUD for workspaces/projects/issues/labels/comments, fractional-index issue ordering (`src/order.rs`), shared TS types + client (`packages/shared`), and Postgres integration tests. The web app shell/routing is the remaining Phase 1 work. New backend deps (consistent with the locked stack): `sqlx`, `argon2`, `jsonwebtoken`, `reqwest`, `validator`. Integration tests need Postgres via `TEST_DATABASE_URL` (CI runs a `postgres:16` service; locally use the docker-compose db).
 - **Phase 2 — Core work-management.** Projects, issues/tasks CRUD, list/board views, keyboard-first command palette.
 - **Phase 3 — Realtime.** `services/sync` WebSocket server, Redis-backed presence/pub-sub, optimistic updates and conflict handling.
 - **Phase 4 — AI-native.** Anthropic-powered assist (triage, summarize, draft), surfaced through the command palette.

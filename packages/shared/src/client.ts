@@ -1,8 +1,57 @@
-import { DEFAULT_API_BASE_URL, type HealthResponse } from './types.js';
+import {
+  DEFAULT_API_BASE_URL,
+  type AddMemberRequest,
+  type ApiErrorBody,
+  type AuthResponse,
+  type Comment,
+  type CommentRequest,
+  type CreateIssueRequest,
+  type CreateLabelRequest,
+  type CreateProjectRequest,
+  type CreateWorkspaceRequest,
+  type HealthResponse,
+  type Issue,
+  type IssueListFilter,
+  type Label,
+  type LoginRequest,
+  type MoveIssueRequest,
+  type Project,
+  type RegisterRequest,
+  type SetIssueLabelsRequest,
+  type UpdateIssueRequest,
+  type UpdateLabelRequest,
+  type UpdateProjectRequest,
+  type UpdateWorkspaceRequest,
+  type User,
+  type Workspace,
+  type WorkspaceMember,
+} from './types.js';
 
-/** Minimal typed client for the forge REST API. Grows with the API. */
+/** Error thrown when the API returns a non-2xx response. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/**
+ * Typed client for the forge REST API. Construct one per session and call
+ * `setToken` after sign-in; every subsequent request carries the bearer token.
+ */
 export class ForgeClient {
+  private token: string | null = null;
+
   constructor(private readonly baseUrl: string = DEFAULT_API_BASE_URL) {}
+
+  /** Set (or clear, with `null`) the bearer token used for authenticated calls. */
+  setToken(token: string | null): void {
+    this.token = token;
+  }
 
   /** Build a fully-qualified URL for an API path. */
   url(path: string): string {
@@ -10,12 +59,208 @@ export class ForgeClient {
     return `${this.baseUrl}${trimmed}`;
   }
 
-  /** Call the API health endpoint. */
-  async health(): Promise<HealthResponse> {
-    const res = await fetch(this.url('/health'));
+  /** Core request helper: serializes JSON, attaches auth, decodes the result. */
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+    const res = await fetch(this.url(path), {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
     if (!res.ok) {
-      throw new Error(`health check failed: ${res.status}`);
+      let code = 'error';
+      let message = `request failed: ${res.status}`;
+      try {
+        const parsed = (await res.json()) as ApiErrorBody;
+        code = parsed.error.code;
+        message = parsed.error.message;
+      } catch {
+        // Non-JSON error body; keep the status-based defaults.
+      }
+      throw new ApiError(res.status, code, message);
     }
-    return (await res.json()) as HealthResponse;
+
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  // --- Health --------------------------------------------------------------
+
+  health(): Promise<HealthResponse> {
+    return this.request<HealthResponse>('GET', '/health');
+  }
+
+  // --- Auth ----------------------------------------------------------------
+
+  register(body: RegisterRequest): Promise<AuthResponse> {
+    return this.request<AuthResponse>('POST', '/auth/register', body);
+  }
+
+  login(body: LoginRequest): Promise<AuthResponse> {
+    return this.request<AuthResponse>('POST', '/auth/login', body);
+  }
+
+  me(): Promise<User> {
+    return this.request<User>('GET', '/auth/me');
+  }
+
+  // --- Workspaces ----------------------------------------------------------
+
+  listWorkspaces(): Promise<Workspace[]> {
+    return this.request<Workspace[]>('GET', '/workspaces');
+  }
+
+  createWorkspace(body: CreateWorkspaceRequest): Promise<Workspace> {
+    return this.request<Workspace>('POST', '/workspaces', body);
+  }
+
+  getWorkspace(wid: string): Promise<Workspace> {
+    return this.request<Workspace>('GET', `/workspaces/${wid}`);
+  }
+
+  updateWorkspace(wid: string, body: UpdateWorkspaceRequest): Promise<Workspace> {
+    return this.request<Workspace>('PATCH', `/workspaces/${wid}`, body);
+  }
+
+  deleteWorkspace(wid: string): Promise<void> {
+    return this.request<void>('DELETE', `/workspaces/${wid}`);
+  }
+
+  listMembers(wid: string): Promise<WorkspaceMember[]> {
+    return this.request<WorkspaceMember[]>('GET', `/workspaces/${wid}/members`);
+  }
+
+  addMember(wid: string, body: AddMemberRequest): Promise<WorkspaceMember> {
+    return this.request<WorkspaceMember>('POST', `/workspaces/${wid}/members`, body);
+  }
+
+  // --- Projects ------------------------------------------------------------
+
+  listProjects(wid: string): Promise<Project[]> {
+    return this.request<Project[]>('GET', `/workspaces/${wid}/projects`);
+  }
+
+  createProject(wid: string, body: CreateProjectRequest): Promise<Project> {
+    return this.request<Project>('POST', `/workspaces/${wid}/projects`, body);
+  }
+
+  getProject(wid: string, pid: string): Promise<Project> {
+    return this.request<Project>('GET', `/workspaces/${wid}/projects/${pid}`);
+  }
+
+  updateProject(wid: string, pid: string, body: UpdateProjectRequest): Promise<Project> {
+    return this.request<Project>('PATCH', `/workspaces/${wid}/projects/${pid}`, body);
+  }
+
+  deleteProject(wid: string, pid: string): Promise<void> {
+    return this.request<void>('DELETE', `/workspaces/${wid}/projects/${pid}`);
+  }
+
+  // --- Issues --------------------------------------------------------------
+
+  listIssues(wid: string, pid: string, filter?: IssueListFilter): Promise<Issue[]> {
+    const params = new URLSearchParams();
+    if (filter?.status) params.set('status', filter.status);
+    if (filter?.assignee_id) params.set('assignee_id', filter.assignee_id);
+    const qs = params.toString();
+    const suffix = qs ? `?${qs}` : '';
+    return this.request<Issue[]>('GET', `/workspaces/${wid}/projects/${pid}/issues${suffix}`);
+  }
+
+  createIssue(wid: string, pid: string, body: CreateIssueRequest): Promise<Issue> {
+    return this.request<Issue>('POST', `/workspaces/${wid}/projects/${pid}/issues`, body);
+  }
+
+  getIssue(wid: string, pid: string, iid: string): Promise<Issue> {
+    return this.request<Issue>('GET', `/workspaces/${wid}/projects/${pid}/issues/${iid}`);
+  }
+
+  updateIssue(wid: string, pid: string, iid: string, body: UpdateIssueRequest): Promise<Issue> {
+    return this.request<Issue>('PATCH', `/workspaces/${wid}/projects/${pid}/issues/${iid}`, body);
+  }
+
+  moveIssue(wid: string, pid: string, iid: string, body: MoveIssueRequest): Promise<Issue> {
+    return this.request<Issue>(
+      'POST',
+      `/workspaces/${wid}/projects/${pid}/issues/${iid}/move`,
+      body,
+    );
+  }
+
+  setIssueLabels(
+    wid: string,
+    pid: string,
+    iid: string,
+    body: SetIssueLabelsRequest,
+  ): Promise<Issue> {
+    return this.request<Issue>(
+      'PUT',
+      `/workspaces/${wid}/projects/${pid}/issues/${iid}/labels`,
+      body,
+    );
+  }
+
+  deleteIssue(wid: string, pid: string, iid: string): Promise<void> {
+    return this.request<void>('DELETE', `/workspaces/${wid}/projects/${pid}/issues/${iid}`);
+  }
+
+  // --- Labels --------------------------------------------------------------
+
+  listLabels(wid: string): Promise<Label[]> {
+    return this.request<Label[]>('GET', `/workspaces/${wid}/labels`);
+  }
+
+  createLabel(wid: string, body: CreateLabelRequest): Promise<Label> {
+    return this.request<Label>('POST', `/workspaces/${wid}/labels`, body);
+  }
+
+  updateLabel(wid: string, lid: string, body: UpdateLabelRequest): Promise<Label> {
+    return this.request<Label>('PATCH', `/workspaces/${wid}/labels/${lid}`, body);
+  }
+
+  deleteLabel(wid: string, lid: string): Promise<void> {
+    return this.request<void>('DELETE', `/workspaces/${wid}/labels/${lid}`);
+  }
+
+  // --- Comments ------------------------------------------------------------
+
+  listComments(wid: string, pid: string, iid: string): Promise<Comment[]> {
+    return this.request<Comment[]>(
+      'GET',
+      `/workspaces/${wid}/projects/${pid}/issues/${iid}/comments`,
+    );
+  }
+
+  createComment(wid: string, pid: string, iid: string, body: CommentRequest): Promise<Comment> {
+    return this.request<Comment>(
+      'POST',
+      `/workspaces/${wid}/projects/${pid}/issues/${iid}/comments`,
+      body,
+    );
+  }
+
+  updateComment(
+    wid: string,
+    pid: string,
+    iid: string,
+    cid: string,
+    body: CommentRequest,
+  ): Promise<Comment> {
+    return this.request<Comment>(
+      'PATCH',
+      `/workspaces/${wid}/projects/${pid}/issues/${iid}/comments/${cid}`,
+      body,
+    );
+  }
+
+  deleteComment(wid: string, pid: string, iid: string, cid: string): Promise<void> {
+    return this.request<void>(
+      'DELETE',
+      `/workspaces/${wid}/projects/${pid}/issues/${iid}/comments/${cid}`,
+    );
   }
 }
