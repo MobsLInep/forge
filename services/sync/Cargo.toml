@@ -9,7 +9,43 @@ rust-version.workspace = true
 name = "forge-sync"
 path = "src/main.rs"
 
+[lib]
+name = "forge_sync"
+path = "src/lib.rs"
+
 [dependencies]
+axum = { workspace = true, features = ["ws"] }
 tokio.workspace = true
+tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+# Phase 3 — realtime collaboration.
+# `hocuspocus-rs` is the Yjs/Hocuspocus-V2 protocol engine (DocHandler +
+# run_connection). We enable only the `server` feature: its `sqlite`
+# persistence is intentionally left off — forge persists to Postgres and
+# writes through to the relational `issues` table itself (see db.rs).
+hocuspocus-rs = { version = "0.1.4", default-features = false, features = ["server"] }
+yrs = "0.19"
+dashmap = "5.5"
+futures-util = "0.3"
+
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "uuid",
+    "chrono",
+    "macros",
+    "migrate",
+] }
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
+
+# Reuse the API's JWT verification so both services trust the exact same tokens.
+forge-api = { path = "../api" }
+
+[dev-dependencies]
+tokio-tungstenite = "0.24"

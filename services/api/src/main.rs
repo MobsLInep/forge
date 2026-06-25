@@ -5,6 +5,7 @@
 
 use std::net::SocketAddr;
 
+use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
 use forge_api::{app, config::Config, connect_pool, run_migrations, AppState};
@@ -23,7 +24,11 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("migrations applied");
 
     let state = AppState { pool, config };
-    let app = app(state).layer(TraceLayer::new_for_http());
+    // Allow the browser-served web app (a different origin in dev: :5173, and
+    // the desktop webview) to call the API and the realtime server.
+    let app = app(state)
+        .layer(CorsLayer::permissive())
+        .layer(TraceLayer::new_for_http());
 
     let addr = SocketAddr::from(([127, 0, 0, 1], 8080));
     tracing::info!("forge-api listening on http://{addr}");

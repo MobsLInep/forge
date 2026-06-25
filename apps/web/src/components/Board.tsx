@@ -9,8 +9,10 @@
 import { useState } from 'react';
 import type { Issue, IssueStatus, Label, WorkspaceMember } from '@forge/shared';
 import { BOARD_COLUMNS, STATUS_LABEL, issueRef, relativeTime } from '../lib/meta';
+import type { Peer } from '../lib/collab';
 import { StatusIcon } from './icons';
 import { AssigneePicker, PriorityPicker } from './pickers';
+import { Avatar } from './Presence';
 import type { EditTarget } from './viewTypes';
 
 export interface MoveArgs {
@@ -31,6 +33,8 @@ interface BoardProps {
   onMove: (args: MoveArgs) => void;
   editing: EditTarget;
   setEditing: (e: EditTarget) => void;
+  /** Remote collaborators currently editing each issue (presence). */
+  editingByIssue?: Record<string, Peer[]>;
 }
 
 type DropTarget = { status: IssueStatus; beforeId: string | null } | null;
@@ -110,6 +114,7 @@ export function Board(props: BoardProps) {
                       labelById={labelById}
                       selected={issue.id === props.selectedId}
                       dragging={issue.id === dragId}
+                      editedBy={props.editingByIssue?.[issue.id] ?? []}
                       onOpen={props.onOpen}
                       onPatch={props.onPatch}
                       editing={props.editing}
@@ -147,6 +152,7 @@ function BoardCard({
   labelById,
   selected,
   dragging,
+  editedBy,
   onOpen,
   onPatch,
   editing,
@@ -161,6 +167,7 @@ function BoardCard({
   labelById: Map<string, Label>;
   selected: boolean;
   dragging: boolean;
+  editedBy: Peer[];
   onOpen: (id: string) => void;
   onPatch: (id: string, patch: Partial<Issue>) => void;
   editing: EditTarget;
@@ -190,6 +197,7 @@ function BoardCard({
         onDragOver(e.clientY < rect.top + rect.height / 2);
       }}
       onClick={() => onOpen(issue.id)}
+      style={editedBy.length > 0 ? { boxShadow: `0 0 0 1.5px ${editedBy[0]!.user.color}` } : undefined}
       className={`cursor-pointer rounded-lg border bg-iron-850 p-2.5 transition-shadow ${
         selected ? 'border-ember/60 shadow-ember' : 'border-iron-750 hover:border-iron-600'
       } ${dragging ? 'opacity-40' : ''}`}
@@ -197,6 +205,13 @@ function BoardCard({
       <div className="mb-1.5 flex items-center gap-2">
         <span className="font-mono text-2xs text-ash-500">{issueRef(seq)}</span>
         <span className="flex-1" />
+        {editedBy.length > 0 && (
+          <span className="flex -space-x-1" title={`Editing: ${editedBy.map((p) => p.user.name).join(', ')}`}>
+            {editedBy.slice(0, 3).map((p) => (
+              <Avatar key={p.clientId} name={p.user.name} color={p.user.color} size={16} />
+            ))}
+          </span>
+        )}
         <PriorityPicker
           priority={issue.priority}
           onChange={(p) => onPatch(issue.id, { priority: p })}

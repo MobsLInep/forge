@@ -20,6 +20,24 @@ export interface HealthResponse {
 /** Default base URL of the forge REST API in local development. */
 export const DEFAULT_API_BASE_URL = 'http://localhost:8080';
 
+/** Default base URL of the forge realtime sync server (WebSocket). */
+export const DEFAULT_SYNC_BASE_URL = 'ws://localhost:8081';
+
+/** The Yjs room name for a project's collaborative board document. */
+export function projectRoom(projectId: string): string {
+  return `project:${projectId}`;
+}
+
+/**
+ * Build the sync server WebSocket URL for a project document. The JWT and room
+ * are passed as query params so the server can authorize the connection at the
+ * WebSocket upgrade (see `services/sync/src/auth.rs`).
+ */
+export function projectSyncUrl(projectId: string, token: string, base = DEFAULT_SYNC_BASE_URL): string {
+  const room = projectRoom(projectId);
+  return `${base}/sync?doc=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`;
+}
+
 // --- Enums (string unions matching the Postgres + serde enums) -------------
 
 /** Mirrors `workspace_role`. */

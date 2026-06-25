@@ -6,17 +6,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from '@tanstack/react-router';
 import type { Issue } from '@forge/shared';
-import {
-  buildRefMap,
-  useCreateIssue,
-  useDeleteIssue,
-  useIssues,
-  useLabels,
-  useMembers,
-  useMoveIssue,
-  useProjects,
-  useUpdateIssue,
-} from '../lib/queries';
+import { buildRefMap, useLabels, useMembers, useProjects } from '../lib/queries';
+import { useCollabProject, type ConnStatus, type Peer } from '../lib/collab';
 import { PRIORITY_RANK, STATUS_ORDER } from '../lib/meta';
 import { useUI } from '../lib/ui';
 import { useHotkeys } from '../lib/hotkeys';
@@ -24,6 +15,7 @@ import { IssueList } from '../components/IssueList';
 import { Board, type MoveArgs } from '../components/Board';
 import { IssueDetail } from '../components/IssueDetail';
 import { Button, Spinner } from '../components/ui';
+import { ConnectionDot, PresenceAvatars } from '../components/Presence';
 import type { EditTarget, SortKey } from '../components/viewTypes';
 import { OptionMenu } from '../components/Menu';
 
@@ -41,14 +33,15 @@ export function ProjectView() {
   const { wid, pid } = useParams({ from: '/w/$wid/p/$pid' });
   const { data: projects } = useProjects(wid);
   const project = projects?.find((p) => p.id === pid);
-  const { data: issues, isLoading } = useIssues(wid, pid);
   const { data: members } = useMembers(wid);
   const { data: labels } = useLabels(wid);
 
-  const update = useUpdateIssue(wid, pid);
-  const move = useMoveIssue(wid, pid);
-  const create = useCreateIssue(wid, pid);
-  const del = useDeleteIssue(wid, pid);
+  // The collaborative layer is the single source for issues + their mutations:
+  // live (Yjs over the sync server) in a real deployment, REST-backed in mock
+  // mode. See lib/collab.ts.
+  const collab = useCollabProject(wid, pid);
+  const issues = collab.issues;
+  const isLoading = collab.isLoading;
 
   const { activeIssueId, openIssue, closeIssue, setSelectedIssueId, paletteOpen, helpOpen } =
     useUI();
@@ -104,7 +97,7 @@ export function ProjectView() {
   function deleteSelected() {
     if (!selectedId) return;
     if (!window.confirm('Delete this issue? This cannot be undone.')) return;
-    del.mutate(selectedId);
+    collab.remove(selectedId);
   }
 
   useHotkeys(
@@ -123,14 +116,29 @@ export function ProjectView() {
     navEnabled,
   );
 
-  const patch = (id: string, p: Partial<Issue>) => update.mutate({ id, patch: p });
-  const onMove = (args: MoveArgs) => move.mutate(args);
+  const patch = (id: string, p: Partial<Issue>) => collab.patch(id, p);
+  const onMove = (args: MoveArgs) => collab.move(args);
+
+  // Publish which issue this user is editing/viewing, for peers' presence.
+  useEffect(() => {
+    collab.setEditing(activeIssueId ?? editing?.id ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIssueId, editing]);
+
+  // Group remote collaborators by the issue they're editing.
+  const editingByIssue = useMemo(() => {
+    const m: Record<string, Peer[]> = {};
+    for (const p of collab.peers) {
+      if (p.editingIssueId) (m[p.editingIssueId] ??= []).push(p);
+    }
+    return m;
+  }, [collab.peers]);
 
   return (
     <div className="flex h-full flex-col">
       <Toolbar
         title={project?.name ?? 'Project'}
-        count={issues?.length ?? 0}
+        count={issues.length}
         view={view}
         setView={setView}
         sort={sort}
@@ -138,7 +146,9 @@ export function ProjectView() {
         query={query}
         setQuery={setQuery}
         searchRef={searchRef}
-        onCreate={(title) => create.mutate({ title })}
+        onCreate={(title) => collab.create({ title })}
+        status={collab.status}
+        peers={collab.peers}
       />
 
       {isLoading ? (
@@ -146,7 +156,7 @@ export function ProjectView() {
           <Spinner size={18} />
         </div>
       ) : visible.length === 0 ? (
-        <EmptyState hasQuery={!!query} onCreate={(title) => create.mutate({ title })} />
+        <EmptyState hasQuery={!!query} onCreate={(title) => collab.create({ title })} />
       ) : view === 'list' ? (
         <IssueList
           issues={visible}
@@ -171,10 +181,11 @@ export function ProjectView() {
           onMove={onMove}
           editing={editing}
           setEditing={setEditing}
+          editingByIssue={editingByIssue}
         />
       )}
 
-      {activeIssueId && issues?.some((i) => i.id === activeIssueId) && (
+      {activeIssueId && issues.some((i) => i.id === activeIssueId) && (
         <IssueDetail wid={wid} pid={pid} issueId={activeIssueId} onClose={closeIssue} />
       )}
     </div>
@@ -215,6 +226,8 @@ function Toolbar({
   setQuery,
   searchRef,
   onCreate,
+  status,
+  peers,
 }: {
   title: string;
   count: number;
@@ -226,6 +239,8 @@ function Toolbar({
   setQuery: (q: string) => void;
   searchRef: React.MutableRefObject<HTMLInputElement | null>;
   onCreate: (title: string) => void;
+  status: ConnStatus;
+  peers: Peer[];
 }) {
   const [sortOpen, setSortOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -279,7 +294,9 @@ function Toolbar({
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-3">
+          <PresenceAvatars peers={peers} />
+          <ConnectionDot status={status} />
           <div className="relative">
             <SearchGlyph />
             <input
