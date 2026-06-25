@@ -79,6 +79,9 @@ pub struct Project {
 pub struct Issue {
     pub id: Uuid,
     pub project_id: Uuid,
+    /// Per-project sequential number, the human-facing handle (`forge-<number>`)
+    /// used by the GitHub integration to resolve references. Assigned on create.
+    pub number: i32,
     pub title: String,
     pub description: Option<String>,
     pub status: IssueStatus,

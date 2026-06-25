@@ -8,6 +8,7 @@ pub mod ai;
 pub mod auth;
 pub mod config;
 pub mod error;
+pub mod github;
 pub mod models;
 pub mod order;
 pub mod routes;

@@ -45,7 +45,7 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-const ISSUE_COLS: &str = "id, project_id, title, description, status, priority, \
+const ISSUE_COLS: &str = "id, project_id, number, title, description, status, priority, \
      assignee_id, created_by, order_key, created_at, updated_at";
 
 #[derive(Deserialize, Validate)]
@@ -107,6 +107,25 @@ async fn authorize(state: &AppState, wid: Uuid, pid: Uuid, user_id: Uuid) -> App
     membership(&state.pool, wid, user_id).await?;
     load_project(state, wid, pid).await?;
     Ok(())
+}
+
+/// Allocate the next per-project issue number. A single UPSERT that
+/// self-initializes the counter and takes a row lock on conflict, so concurrent
+/// creates in the same project never collide. Runs inside the create
+/// transaction so the number and the issue row commit together.
+async fn next_issue_number(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    pid: Uuid,
+) -> AppResult<i32> {
+    Ok(sqlx::query_scalar::<_, i32>(
+        "INSERT INTO project_issue_seq (project_id, last_number) VALUES ($1, 1)
+         ON CONFLICT (project_id)
+         DO UPDATE SET last_number = project_issue_seq.last_number + 1
+         RETURNING last_number",
+    )
+    .bind(pid)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 async fn fetch_issue(state: &AppState, pid: Uuid, iid: Uuid) -> AppResult<Issue> {
@@ -203,12 +222,14 @@ async fn create(
     let order_key = key_between(last.as_deref(), None);
 
     let mut tx = state.pool.begin().await?;
+    let number = next_issue_number(&mut tx, pid).await?;
     let issue = sqlx::query_as::<_, Issue>(&format!(
-        "INSERT INTO issues (project_id, title, description, status, priority, assignee_id, created_by, order_key)
-         VALUES ($1, $2, $3, COALESCE($4, 'backlog'), COALESCE($5, 'none'), $6, $7, $8)
+        "INSERT INTO issues (project_id, number, title, description, status, priority, assignee_id, created_by, order_key)
+         VALUES ($1, $2, $3, $4, COALESCE($5, 'backlog'), COALESCE($6, 'none'), $7, $8, $9)
          RETURNING {ISSUE_COLS}"
     ))
     .bind(pid)
+    .bind(number)
     .bind(body.title.trim())
     .bind(body.description.as_deref().map(str::trim))
     .bind(body.status)

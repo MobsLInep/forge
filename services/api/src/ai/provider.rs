@@ -45,6 +45,8 @@ pub enum AiFeature {
     BrainDump,
     Triage,
     Risk,
+    /// Summarize what a merged GitHub PR changed (Phase 5 integration).
+    Summary,
 }
 
 /// One request to the model. `system` + `user` are the prompt; `schema`, when
@@ -495,6 +497,7 @@ impl AiProvider for MockProvider {
             AiFeature::BrainDump => super::brain_dump::mock_response(&prompt.context),
             AiFeature::Triage => super::triage::mock_response(&prompt.context),
             AiFeature::Risk => super::risk::mock_response(&prompt.context),
+            AiFeature::Summary => crate::github::ai_summary::mock_response(&prompt.context),
         };
         Ok(Completion {
             text: json.to_string(),

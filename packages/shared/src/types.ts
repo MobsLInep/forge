@@ -99,6 +99,8 @@ export interface Project {
 export interface Issue {
   id: string;
   project_id: string;
+  /** Per-project sequential number; the human handle is `forge-<number>`. */
+  number: number;
   title: string;
   description: string | null;
   status: IssueStatus;
@@ -293,4 +295,51 @@ export interface RiskResponse {
   summary: string;
   risks: RiskClaim[];
   provider: AiProvider;
+}
+
+// --- GitHub integration (Phase 5) ------------------------------------------
+
+/**
+ * A project's GitHub repo link config. Mirrors the Rust `LinkView`: the webhook
+ * secret is only present on the create/regenerate response (`putGithubLink`),
+ * never on a plain read.
+ */
+export interface GithubLink {
+  id: string;
+  project_id: string;
+  repo_full_name: string;
+  /** `{n}` is the issue number; default `forge-{n}`. */
+  ref_pattern: string;
+  status_on_open: IssueStatus;
+  status_on_merge: IssueStatus;
+  ai_summary: boolean;
+  has_secret: boolean;
+  /** URL to register in the repo's webhook settings. */
+  webhook_url: string;
+  created_at: string;
+  updated_at: string;
+  /** Shown once, on create/regenerate. Paste into GitHub's webhook secret. */
+  webhook_secret?: string;
+}
+
+export interface PutGithubLinkRequest {
+  repo_full_name: string;
+  ref_pattern?: string;
+  status_on_open?: IssueStatus;
+  status_on_merge?: IssueStatus;
+  ai_summary?: boolean;
+  regenerate_secret?: boolean;
+}
+
+/** One entry in an issue's activity feed (GitHub-driven and otherwise). */
+export interface IssueActivity {
+  id: string;
+  issue_id: string;
+  /** e.g. `github_pr_opened`, `github_pr_merged`, `github_pr_summary`, `github_commit`. */
+  kind: string;
+  message: string;
+  url: string | null;
+  actor: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
 }

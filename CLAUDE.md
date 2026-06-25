@@ -56,7 +56,14 @@ forge/
 - **Phase 2 — Core work-management.** Projects, issues/tasks CRUD, list/board views, keyboard-first command palette.
 - **Phase 3 — Realtime (done).** `services/sync` is a Rust + Axum WebSocket server speaking the Yjs / Hocuspocus-V2 protocol via the `hocuspocus-rs` crate; the web app collaborates through Yjs + `@hocuspocus/provider`. Live board/issue editing and ordering merge as CRDT changes, presence (live avatars + who's-editing) rides Yjs awareness, and the server persists to Postgres and writes through to the relational `issues` table. See **Realtime architecture** below. (Redis-backed fanout is the documented scale-up path, not yet built.)
 - **Phase 4 — AI-native (done).** AI assist, all server-side (provider keys never reach the client), surfaced through the command palette and issue panel. Three features: **brain-dump → issues** (a messy note becomes schema-validated proposed issues with priority/labels/dependencies, reviewed before commit), **smart triage** (priority/labels/assignee suggestions as accept/reject chips), and **what's at risk** (a grounded summary of what's slipping). Everything sits behind the `AiProvider` trait (`services/api/src/ai`). The default runs **key-less**: a `FallbackProvider` fans out across five free models (Pollinations, g4f.dev, Ollama) with automatic failover, ending in a deterministic mock so the whole stack runs offline and CI runs key-free. An Anthropic key, if set, is prepended to the chain. See **AI architecture** below.
-- **Phase 5 — Desktop polish & release.** Tauri packaging, auto-update, native menus/shortcuts, signed builds.
+- **Phase 5 — GitHub integration (done) + desktop polish & release.** _GitHub
+  integration landed:_ a project links to a repo and commits/PRs that reference an
+  issue (`forge-123`, configurable) drive its status automatically — open PR /
+  commit → in progress, merged PR → done — each with an activity-log entry linking
+  the commit/PR and, optionally, a Claude summary of what a merged PR changed.
+  Webhooks are HMAC-verified, idempotent on redelivery, and store no GitHub token.
+  See **GitHub integration** below. _Remaining:_ Tauri packaging, auto-update,
+  native menus/shortcuts, signed builds.
 
 ## Realtime architecture (Phase 3)
 
@@ -164,6 +171,56 @@ surfaces the features through the command palette (**Brain-dump to issues**,
 **What's at risk?**) and the issue detail panel (triage chips):
 `apps/web/src/components/ai/`. The offline mock (`VITE_FORGE_MOCK=1`) mirrors the
 Rust mock provider so the whole flow works without a backend.
+
+## GitHub integration (Phase 5)
+
+**Goal: tickets that update themselves.** A project links to one GitHub repo;
+commits and PRs that reference an issue drive its status and feed an activity
+log. All server-side in `services/api/src/github`.
+
+**Issue refs.** Issues now carry a per-project sequential `number` (migration
+`0008`, allocated by a race-safe UPSERT on `project_issue_seq` in
+`routes/issues.rs::next_issue_number`), so a human/commit can name one as
+`forge-123`. The ref pattern is configurable per link (`{n}` = number); `refs.rs`
+compiles it to a regex and extracts referenced numbers from PR titles, bodies,
+branch names, and commit messages (pure + unit-tested).
+
+**Linking + config.** `PUT /workspaces/:wid/projects/:pid/github` links a repo
+(`owner/repo`) and mints a per-repo HMAC `webhook_secret`, returned **once** for
+the user to paste into GitHub's webhook settings (plain reads omit it). The
+status mapping is configurable: `status_on_open` (PR opened/reopened/commit →
+*in progress* by default) and `status_on_merge` (merged PR → *done*), plus an
+`ai_summary` toggle. `GET` returns the config; `DELETE` (owner-only) unlinks.
+
+**Webhook.** `POST /github/webhook` is public — authenticated by signature, not a
+bearer token. The handler (`github/mod.rs`):
+1. reads the repo from the (unverified) body only to locate the link + secret;
+2. **verifies `X-Hub-Signature-256`** (HMAC-SHA256 over the raw bytes, constant-
+   time) and rejects a bad/forged signature with `401` before any side effect;
+3. **dedupes on `X-GitHub-Delivery`** (`github_deliveries` table) so GitHub's
+   at-least-once retries are no-ops; transitions are idempotent anyway;
+4. classifies the event (`classify_pr`, pure/tested), resolves referenced issue
+   numbers to real issues *in that project only* (an invented `forge-999` is
+   ignored), updates each issue's status, and appends an `issue_activity` row
+   (deduped per `(issue, dedup_key)`) linking the commit/PR.
+
+**AI summary.** On a merged PR, when enabled, the PR's title/body/diff-stats
+(all from the payload — **no GitHub API call, no token**) go through the existing
+`AiEngine` (`AiFeature::Summary`, `github/ai_summary.rs`) and the one-paragraph
+result is appended as a `github_pr_summary` activity entry. Best-effort: a
+failure never fails the webhook. Offline/CI hit the deterministic mock arm.
+
+**Token scoping.** The integration is push-only: forge stores **no GitHub access
+token**, only the per-repo webhook secret. A leaked link can at worst forge
+events for that one repo (and only with the secret) — it can never act on the
+user's GitHub account.
+
+**Activity feed.** `GET .../issues/:iid/activity` returns the per-issue log
+(`issue_activity`), newest first. Shared client adds `getGithubLink` /
+`putGithubLink` / `deleteGithubLink` / `listIssueActivity` and the
+`GithubLink` / `IssueActivity` types. Covered by `services/api/tests/github.rs`
+(signed PR-merge → done + linked activity + AI summary, idempotent redelivery,
+forged-signature `401`, PR-open → in progress, unknown-ref ignored, ping).
 
 ## Conventions
 

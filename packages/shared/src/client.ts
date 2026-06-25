@@ -11,10 +11,13 @@ import {
   type CreateLabelRequest,
   type CreateProjectRequest,
   type CreateWorkspaceRequest,
+  type GithubLink,
   type HealthResponse,
   type Issue,
+  type IssueActivity,
   type IssueListFilter,
   type Label,
+  type PutGithubLinkRequest,
   type LoginRequest,
   type MoveIssueRequest,
   type Project,
@@ -288,5 +291,33 @@ export class ForgeClient {
   /** Summarize what's at risk across the project's open issues (grounded). */
   risk(wid: string, pid: string): Promise<RiskResponse> {
     return this.request<RiskResponse>('POST', `/workspaces/${wid}/projects/${pid}/ai/risk`);
+  }
+
+  // --- GitHub integration (Phase 5) ----------------------------------------
+
+  /** Read a project's GitHub link config (secret omitted). 404 if not linked. */
+  getGithubLink(wid: string, pid: string): Promise<GithubLink> {
+    return this.request<GithubLink>('GET', `/workspaces/${wid}/projects/${pid}/github`);
+  }
+
+  /**
+   * Link (or update) a GitHub repo. The response includes the `webhook_secret`
+   * to paste into the repo's webhook settings on first link / regenerate.
+   */
+  putGithubLink(wid: string, pid: string, body: PutGithubLinkRequest): Promise<GithubLink> {
+    return this.request<GithubLink>('PUT', `/workspaces/${wid}/projects/${pid}/github`, body);
+  }
+
+  /** Unlink the project's GitHub repo. */
+  deleteGithubLink(wid: string, pid: string): Promise<void> {
+    return this.request<void>('DELETE', `/workspaces/${wid}/projects/${pid}/github`);
+  }
+
+  /** An issue's activity feed (GitHub commits/PRs, auto-transitions, summaries). */
+  listIssueActivity(wid: string, pid: string, iid: string): Promise<IssueActivity[]> {
+    return this.request<IssueActivity[]>(
+      'GET',
+      `/workspaces/${wid}/projects/${pid}/issues/${iid}/activity`,
+    );
   }
 }

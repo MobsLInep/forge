@@ -221,11 +221,13 @@ async fn seed_workspace(pool: &PgPool) -> Seed {
     .await
     .unwrap();
 
-    for (title, key) in [("A", "a0"), ("B", "a1")] {
+    for (i, (title, key)) in [("A", "a0"), ("B", "a1")].into_iter().enumerate() {
+        // `number` is a per-project sequential handle (Phase 5); seed it directly.
         sqlx::query(
-            "INSERT INTO issues (project_id, title, created_by, order_key) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO issues (project_id, number, title, created_by, order_key) VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(project_id)
+        .bind(i as i32 + 1)
         .bind(title)
         .bind(owner)
         .bind(key)

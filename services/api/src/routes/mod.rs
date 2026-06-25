@@ -25,6 +25,8 @@ use crate::state::AppState;
 /// * `.../issues/:iid/comments`         — comment CRUD
 /// * `/workspaces/:wid/labels`          — label CRUD
 /// * `.../projects/:pid/ai/*`           — AI assist (brain-dump, triage, risk)
+/// * `.../projects/:pid/github`         — GitHub repo link config + activity
+/// * `/github/webhook`                  — GitHub webhook (HMAC-signed, public)
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -35,6 +37,7 @@ pub fn router(state: AppState) -> Router {
         .merge(comments::routes())
         .merge(labels::routes())
         .merge(crate::ai::routes())
+        .merge(crate::github::routes())
         .with_state(state)
 }
 

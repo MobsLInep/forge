@@ -9,6 +9,10 @@ pub struct Config {
     pub jwt_secret: String,
     /// How long an issued session token stays valid.
     pub jwt_ttl_secs: i64,
+    /// Public origin the API is reachable at (no trailing slash), used to build
+    /// the GitHub webhook URL shown when a project links a repo. Set via
+    /// `FORGE_PUBLIC_URL`; defaults to the dev origin.
+    pub public_base_url: String,
     pub github: Option<GithubOauth>,
     /// Force the AI layer to the deterministic mock provider, skipping the live
     /// free-provider chain entirely. Set via `FORGE_AI_OFFLINE`; always on in
@@ -81,10 +85,16 @@ impl Config {
                     .unwrap_or_else(|| "claude-opus-4-8".to_string()),
             });
 
+        let public_base_url = env::var("FORGE_PUBLIC_URL")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "http://localhost:8080".to_string());
+
         Ok(Self {
             database_url,
             jwt_secret,
             jwt_ttl_secs: 60 * 60 * 24 * 7, // 7 days
+            public_base_url,
             github,
             ai_offline,
             anthropic,

@@ -55,6 +55,7 @@ impl TestApp {
             database_url: test_url,
             jwt_secret: "integration-test-secret".to_string(),
             jwt_ttl_secs: 3600,
+            public_base_url: "http://localhost:8080".to_string(),
             github: None,
             // Force the deterministic mock provider: the suite asserts on its
             // grounded fixtures and must never touch the network or a real model.
@@ -86,6 +87,35 @@ impl TestApp {
                 .unwrap(),
             None => builder.body(Body::empty()).unwrap(),
         };
+
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let value = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+        };
+        (status, value)
+    }
+
+    /// Issue a request with arbitrary headers and a raw body — used to simulate
+    /// GitHub webhook deliveries (custom `X-GitHub-*` headers, an HMAC signature,
+    /// and no bearer token). `common` is compiled into every test binary, so this
+    /// is `allow(dead_code)` for the suites that don't exercise webhooks.
+    #[allow(dead_code)]
+    pub async fn call_raw(
+        &self,
+        method: &str,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> (StatusCode, Value) {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (k, v) in headers {
+            builder = builder.header(*k, *v);
+        }
+        let request = builder.body(Body::from(body)).unwrap();
 
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
