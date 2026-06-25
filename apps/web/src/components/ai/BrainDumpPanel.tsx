@@ -1,11 +1,11 @@
 /**
  * Brain-dump → issues. A centered overlay where the user pastes (or speaks) a
- * messy note; Claude returns proposed issues server-side, and they land in an
- * editable review list. Nothing is created until the user commits — they can
+ * messy note; the AI layer returns proposed issues server-side, and they land in
+ * an editable review list. Nothing is created until the user commits — they can
  * tweak titles, priorities, and labels, and exclude any proposal first.
  */
 import { useMemo, useRef, useState } from 'react';
-import type { IssuePriority, Label, ProposedIssue } from '@forge/shared';
+import type { AiProvider, IssuePriority, Label, ProposedIssue } from '@forge/shared';
 import { useBrainDump, useCreateIssue, useLabels } from '../../lib/queries';
 import { PRIORITY_LABEL, PRIORITY_ORDER } from '../../lib/meta';
 import { PriorityIcon } from '../icons';
@@ -29,7 +29,7 @@ export function BrainDumpPanel({ wid, pid, onClose }: { wid: string; pid: string
 
   const [text, setText] = useState('');
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
-  const [provider, setProvider] = useState<'anthropic' | 'mock'>('mock');
+  const [provider, setProvider] = useState<AiProvider>('mock');
   const [committing, setCommitting] = useState(false);
 
   async function generate() {
@@ -95,7 +95,7 @@ export function BrainDumpPanel({ wid, pid, onClose }: { wid: string; pid: string
         {!drafts ? (
           <div className="flex flex-col gap-3 p-4">
             <p className="text-sm text-ash-400">
-              Paste a messy note — everything you need to do. Claude turns it into discrete issues
+              Paste a messy note — everything you need to do. AI turns it into discrete issues
               with suggested priorities, labels, and dependencies for you to review.
             </p>
             <textarea

@@ -1,6 +1,6 @@
 /**
  * Smart triage, inline on the issue detail panel. A single "Suggest" button asks
- * Claude (server-side) for a priority, labels, and the likeliest assignee, then
+ * the AI layer (server-side) for a priority, labels, and the likeliest assignee, then
  * shows each as an accept/reject chip. Accepting applies the change through the
  * same optimistic mutations the rest of the panel uses; rejecting just dismisses
  * it. Suggestions are grounded server-side — labels and assignees always exist.

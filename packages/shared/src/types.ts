@@ -233,12 +233,15 @@ export interface ApiErrorBody {
 // --- AI assist (Phase 4) ---------------------------------------------------
 //
 // These mirror the Rust shapes in `services/api/src/ai`. All AI work happens
-// server-side; the Anthropic key never reaches the client. `provider` is
-// `"anthropic"` when a real key is configured and `"mock"` when the API is
-// running against the offline deterministic provider.
+// server-side; any provider key stays on the server. By default the API fans
+// out across free, key-less providers with automatic failover, so `provider`
+// names whichever one actually answered — falling back to `"mock"` (the
+// deterministic offline provider) when the network is unavailable.
 
-/** Which provider answered an AI request. */
-export type AiProvider = 'anthropic' | 'mock';
+/** Which provider answered an AI request. `"mock"` means the offline
+ *  deterministic fixture; the rest are live models. The union is open-ended so
+ *  new backends don't break the client. */
+export type AiProvider = 'mock' | 'pollinations' | 'g4f' | 'ollama' | 'anthropic' | (string & {});
 
 /** Brain-dump: turn a messy note into discrete issues. */
 export interface BrainDumpRequest {

@@ -13,10 +13,12 @@
 //! * **What's at risk** ([`risk`]) — a grounded summary of what's slipping, with
 //!   every claim pointing back to specific issues.
 //!
-//! All AI logic lives server-side. The Anthropic key never reaches the client —
-//! only the structured results do. The Anthropic call sits behind the
-//! [`AiProvider`] trait ([`provider`]) so features are tested against a mock and
-//! the whole app runs offline when no key is configured.
+//! All AI logic lives server-side; only the structured, validated results reach
+//! the client (any provider key stays on the server). Models sit behind the
+//! [`AiProvider`] trait ([`provider`]), which by default fans out across five
+//! free, key-less endpoints with automatic failover — and ends in a
+//! deterministic mock, so features are tested without a network and the whole
+//! app runs offline.
 
 pub mod brain_dump;
 pub mod prompts;
@@ -119,19 +121,21 @@ where
 
 /// Run a completion and parse it; on malformed/invalid output, nudge the model
 /// once (cache bypassed) and try again. After a second failure, surface a clean
-/// upstream error rather than leaking a bad payload.
+/// upstream error rather than leaking a bad payload. Returns the parsed value
+/// alongside the name of the provider that actually answered (which, behind the
+/// fallback chain, isn't known until the call returns).
 pub(crate) async fn parse_with_retry<T, F>(
     engine: &AiEngine,
     mut prompt: AiPrompt,
     validate: F,
-) -> AppResult<T>
+) -> AppResult<(T, &'static str)>
 where
     T: DeserializeOwned,
     F: Fn(&T) -> Result<(), String>,
 {
-    let raw = engine.complete(&prompt).await?;
-    if let Ok(value) = parse_validated::<T, F>(&raw, &validate) {
-        return Ok(value);
+    let completion = engine.complete(&prompt).await?;
+    if let Ok(value) = parse_validated::<T, F>(&completion.text, &validate) {
+        return Ok((value, completion.provider));
     }
 
     prompt.user.push_str(
@@ -139,9 +143,10 @@ where
          JSON described by the schema — no prose, no code fences.",
     );
     prompt.cache_key = None; // never serve the bad answer from cache
-    let raw = engine.complete(&prompt).await?;
-    parse_validated::<T, F>(&raw, &validate)
-        .map_err(|e| AppError::Upstream(format!("the AI returned malformed output ({e})")))
+    let completion = engine.complete(&prompt).await?;
+    let value = parse_validated::<T, F>(&completion.text, &validate)
+        .map_err(|e| AppError::Upstream(format!("the AI returned malformed output ({e})")))?;
+    Ok((value, completion.provider))
 }
 
 /// Authorize: caller is a workspace member and the project lives in it.
@@ -156,7 +161,8 @@ async fn authorize(state: &AppState, wid: Uuid, pid: Uuid, user_id: Uuid) -> App
 #[derive(Serialize)]
 struct BrainDumpResponse {
     issues: Vec<ProposedIssue>,
-    /// Which provider answered: `"anthropic"` (live) or `"mock"` (offline).
+    /// Which provider actually answered (e.g. `"pollinations"`, `"g4f"`,
+    /// `"anthropic"`, or `"mock"` when offline / fallen through to the net).
     provider: &'static str,
 }
 
@@ -174,11 +180,12 @@ async fn brain_dump_handler(
 
     let labels = label_names(&state, wid).await?;
     let prompt = brain_dump::build_prompt(text, &labels);
-    let result: BrainDumpResult = parse_with_retry(&state.ai, prompt, brain_dump::validate).await?;
+    let (result, provider): (BrainDumpResult, _) =
+        parse_with_retry(&state.ai, prompt, brain_dump::validate).await?;
 
     Ok(Json(BrainDumpResponse {
         issues: result.issues,
-        provider: state.ai.provider_name(),
+        provider,
     }))
 }
 
@@ -216,7 +223,8 @@ async fn triage_handler(
     let prompt = triage::build_prompt(&inputs);
     // Triage has no hard structural invariant beyond valid enums; serde parsing
     // is the validation, and we still get one retry on a malformed payload.
-    let suggestion: TriageSuggestion = parse_with_retry(&state.ai, prompt, |_| Ok(())).await?;
+    let (suggestion, provider): (TriageSuggestion, _) =
+        parse_with_retry(&state.ai, prompt, |_| Ok(())).await?;
 
     // Ground the suggestion against the real workspace (see `triage::ground`).
     let member_ids: Vec<Uuid> = members.iter().map(|(id, _)| *id).collect();
@@ -224,7 +232,7 @@ async fn triage_handler(
 
     Ok(Json(TriageResponse {
         suggestion: grounded,
-        provider: state.ai.provider_name(),
+        provider,
     }))
 }
 
@@ -276,7 +284,8 @@ async fn risk_handler(
         .collect();
 
     let prompt = risk::build_prompt(&issues);
-    let report: risk::ModelRiskReport = parse_with_retry(&state.ai, prompt, |_| Ok(())).await?;
+    let (report, provider): (risk::ModelRiskReport, _) =
+        parse_with_retry(&state.ai, prompt, |_| Ok(())).await?;
     let summary = report.summary.clone();
 
     // Grounding gate: drop any ref the model invented; a summary can never cite
@@ -286,7 +295,7 @@ async fn risk_handler(
     Ok(Json(RiskResponse {
         summary,
         risks,
-        provider: state.ai.provider_name(),
+        provider,
     }))
 }
 

@@ -10,9 +10,13 @@ pub struct Config {
     /// How long an issued session token stays valid.
     pub jwt_ttl_secs: i64,
     pub github: Option<GithubOauth>,
-    /// Anthropic credentials for the Phase-4 AI features. Optional: when unset,
-    /// the AI layer falls back to a deterministic mock provider, so the API
-    /// (and CI) runs end-to-end without a key. See `crate::ai`.
+    /// Force the AI layer to the deterministic mock provider, skipping the live
+    /// free-provider chain entirely. Set via `FORGE_AI_OFFLINE`; always on in
+    /// the integration suite so tests need no network. See `crate::ai`.
+    pub ai_offline: bool,
+    /// Optional Anthropic credentials. forge runs on free key-less providers by
+    /// default (see `crate::ai::provider`); when this key *is* set, the Anthropic
+    /// model is prepended to the fallback chain. The key never leaves the server.
     pub anthropic: Option<AnthropicConfig>,
 }
 
@@ -61,6 +65,11 @@ impl Config {
             _ => None,
         };
 
+        let ai_offline = env::var("FORGE_AI_OFFLINE")
+            .ok()
+            .map(|v| matches!(v.as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+
         let anthropic = env::var("ANTHROPIC_API_KEY")
             .ok()
             .filter(|s| !s.is_empty())
@@ -77,6 +86,7 @@ impl Config {
             jwt_secret,
             jwt_ttl_secs: 60 * 60 * 24 * 7, // 7 days
             github,
+            ai_offline,
             anthropic,
         })
     }

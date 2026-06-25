@@ -12,7 +12,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::brain_dump::{self, BrainDumpResult};
-use super::provider::{AiEngine, AiFeature, AiPrompt, AiProvider, AiResult};
+use super::provider::{
+    AiEngine, AiError, AiFeature, AiPrompt, AiProvider, AiResult, Completion, FallbackProvider,
+    MockProvider,
+};
 use super::risk::{self, ModelRiskReport, RiskSeverity};
 use super::triage::{self, TriageSuggestion};
 
@@ -31,16 +34,36 @@ impl ScriptProvider {
 
 #[async_trait]
 impl AiProvider for ScriptProvider {
-    async fn complete(&self, _prompt: &AiPrompt) -> AiResult<String> {
-        Ok(self
+    async fn complete(&self, _prompt: &AiPrompt) -> AiResult<Completion> {
+        let text = self
             .responses
             .lock()
             .unwrap()
             .pop_front()
-            .unwrap_or_else(|| "{}".to_string()))
+            .unwrap_or_else(|| "{}".to_string());
+        Ok(Completion {
+            text,
+            provider: "script",
+        })
     }
     fn name(&self) -> &'static str {
         "script"
+    }
+}
+
+/// A provider that always fails — stands in for a free endpoint that's down or
+/// rate limited, so the fallback chain has something to skip past.
+struct FailProvider {
+    name: &'static str,
+}
+
+#[async_trait]
+impl AiProvider for FailProvider {
+    async fn complete(&self, _prompt: &AiPrompt) -> AiResult<Completion> {
+        Err(AiError::Unavailable)
+    }
+    fn name(&self) -> &'static str {
+        self.name
     }
 }
 
@@ -95,12 +118,13 @@ async fn brain_dump_retries_then_succeeds_on_malformed() {
     let valid = r#"{"issues":[{"title":"Fix login","description":"x","priority":"high","labels":["bug"],"depends_on":[]}]}"#;
     // First response is garbage, second is valid — parse_with_retry must recover.
     let engine = AiEngine::new(Box::new(ScriptProvider::new(["not json at all", valid])));
-    let result: BrainDumpResult =
+    let (result, provider): (BrainDumpResult, _) =
         super::parse_with_retry(&engine, prompt(AiFeature::BrainDump), brain_dump::validate)
             .await
             .expect("recovers on retry");
     assert_eq!(result.issues.len(), 1);
     assert_eq!(result.issues[0].title, "Fix login");
+    assert_eq!(provider, "script");
 }
 
 #[tokio::test]
@@ -224,4 +248,96 @@ fn triage_grounding_filters_unknown_labels_and_assignee() {
     .unwrap();
     let grounded = triage::ground(suggestion, &[], &[member]);
     assert_eq!(grounded.assignee_id, Some(member));
+}
+
+// --- Fallback: the safeguard chain ------------------------------------------
+//
+// The whole point of the provider chain is resilience: if one free endpoint is
+// down, the next is tried, and a deterministic mock backstops the lot so a
+// request can never hard-fail. These tests drive that with stub providers (no
+// network), since the live endpoints can't be reached from CI/the sandbox.
+
+/// A prompt whose mock context is populated, so [`MockProvider`] can synthesize
+/// a real fixture when the chain reaches it.
+fn fallback_prompt() -> AiPrompt {
+    AiPrompt {
+        feature: AiFeature::BrainDump,
+        system: String::new(),
+        user: String::new(),
+        max_tokens: 256,
+        schema: None,
+        context: json!({ "text": "ship auth this week, the login page is broken" }),
+        cache_key: None,
+    }
+}
+
+#[tokio::test]
+async fn fallback_skips_a_failing_provider_and_uses_the_next() {
+    // First provider is down; the second answers.
+    let chain = FallbackProvider::new(vec![
+        Box::new(FailProvider { name: "down" }),
+        Box::new(ScriptProvider::new([r#"{"ok":true}"#])),
+    ]);
+    let out = chain.complete(&fallback_prompt()).await.expect("succeeds");
+    assert_eq!(out.provider, "script");
+    assert_eq!(out.text, r#"{"ok":true}"#);
+}
+
+#[tokio::test]
+async fn fallback_short_circuits_on_the_first_success() {
+    // The first healthy provider wins; later ones (here, one that would panic if
+    // ever consulted via an empty script returning "{}") never decide the result.
+    let chain = FallbackProvider::new(vec![
+        Box::new(ScriptProvider::new([r#"{"winner":1}"#])),
+        Box::new(FailProvider {
+            name: "never-reached",
+        }),
+    ]);
+    let out = chain.complete(&fallback_prompt()).await.expect("succeeds");
+    assert_eq!(out.provider, "script");
+    assert_eq!(out.text, r#"{"winner":1}"#);
+}
+
+#[tokio::test]
+async fn fallback_falls_all_the_way_to_the_mock_when_every_live_provider_fails() {
+    // Five dead "free" providers, then the mock net — mirrors the real chain
+    // when the whole network is unavailable (exactly this sandbox).
+    let chain = FallbackProvider::new(vec![
+        Box::new(FailProvider { name: "p1" }),
+        Box::new(FailProvider { name: "p2" }),
+        Box::new(FailProvider { name: "p3" }),
+        Box::new(FailProvider { name: "p4" }),
+        Box::new(FailProvider { name: "p5" }),
+        Box::new(MockProvider),
+    ]);
+    let out = chain
+        .complete(&fallback_prompt())
+        .await
+        .expect("mock never fails");
+    assert_eq!(out.provider, "mock");
+    // The mock produced a usable brain-dump payload, not an empty string.
+    let parsed: BrainDumpResult = serde_json::from_str(&out.text).expect("valid mock JSON");
+    assert!(!parsed.issues.is_empty());
+}
+
+#[tokio::test]
+async fn fallback_errors_only_when_no_provider_succeeds() {
+    // No mock net here: an all-failing chain surfaces the error rather than
+    // hanging or returning nonsense.
+    let chain = FallbackProvider::new(vec![
+        Box::new(FailProvider { name: "a" }),
+        Box::new(FailProvider { name: "b" }),
+    ]);
+    assert!(chain.complete(&fallback_prompt()).await.is_err());
+}
+
+#[tokio::test]
+async fn fallback_provider_order_is_respected() {
+    // Two healthy providers; the earlier one in the list must win.
+    let chain = FallbackProvider::new(vec![
+        Box::new(ScriptProvider::new([r#"{"first":true}"#])),
+        Box::new(ScriptProvider::new([r#"{"second":true}"#])),
+    ]);
+    let out = chain.complete(&fallback_prompt()).await.expect("succeeds");
+    assert_eq!(out.text, r#"{"first":true}"#);
 }

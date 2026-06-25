@@ -56,8 +56,9 @@ impl TestApp {
             jwt_secret: "integration-test-secret".to_string(),
             jwt_ttl_secs: 3600,
             github: None,
-            // No key in tests → the AI layer uses the deterministic mock
-            // provider, so the suite needs no Anthropic access.
+            // Force the deterministic mock provider: the suite asserts on its
+            // grounded fixtures and must never touch the network or a real model.
+            ai_offline: true,
             anthropic: None,
         };
         let state = AppState::new(pool, config);
