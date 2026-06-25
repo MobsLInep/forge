@@ -229,3 +229,65 @@ export interface ApiErrorBody {
     message: string;
   };
 }
+
+// --- AI assist (Phase 4) ---------------------------------------------------
+//
+// These mirror the Rust shapes in `services/api/src/ai`. All AI work happens
+// server-side; the Anthropic key never reaches the client. `provider` is
+// `"anthropic"` when a real key is configured and `"mock"` when the API is
+// running against the offline deterministic provider.
+
+/** Which provider answered an AI request. */
+export type AiProvider = 'anthropic' | 'mock';
+
+/** Brain-dump: turn a messy note into discrete issues. */
+export interface BrainDumpRequest {
+  text: string;
+}
+
+/** One issue proposed by a brain-dump. `depends_on` holds indices into the
+ *  same `issues` array (an issue that must land before this one). */
+export interface ProposedIssue {
+  title: string;
+  description: string;
+  priority: IssuePriority;
+  labels: string[];
+  depends_on: number[];
+}
+
+export interface BrainDumpResponse {
+  issues: ProposedIssue[];
+  provider: AiProvider;
+}
+
+/** Smart triage: suggest priority, labels, and assignee for an issue. */
+export interface TriageRequest {
+  title: string;
+  description?: string;
+}
+
+export interface TriageResponse {
+  priority: IssuePriority;
+  /** Suggested labels — always a subset of the workspace's existing labels. */
+  labels: string[];
+  /** A confirmed workspace member, or null when no one is a clear fit. */
+  assignee_id: string | null;
+  reasoning: string;
+  provider: AiProvider;
+}
+
+/** "What's at risk": a grounded summary of what's slipping. */
+export type RiskSeverity = 'low' | 'medium' | 'high';
+
+export interface RiskClaim {
+  claim: string;
+  /** Issue ids this claim is grounded in — guaranteed to all exist. */
+  issue_ids: string[];
+  severity: RiskSeverity;
+}
+
+export interface RiskResponse {
+  summary: string;
+  risks: RiskClaim[];
+  provider: AiProvider;
+}

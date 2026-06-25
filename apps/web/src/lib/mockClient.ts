@@ -11,6 +11,8 @@
 import type {
   AddMemberRequest,
   AuthResponse,
+  BrainDumpRequest,
+  BrainDumpResponse,
   Comment,
   CommentRequest,
   CreateIssueRequest,
@@ -19,16 +21,22 @@ import type {
   CreateWorkspaceRequest,
   Issue,
   IssueListFilter,
+  IssuePriority,
   Label,
   MoveIssueRequest,
+  ProposedIssue,
   Project,
   RegisterRequest,
+  RiskClaim,
+  RiskResponse,
   SetIssueLabelsRequest,
-  UpdateIssueRequest,
-  UpdateProjectRequest,
+  TriageRequest,
+  TriageResponse,
   User,
   Workspace,
   WorkspaceMember,
+  UpdateIssueRequest,
+  UpdateProjectRequest,
 } from '@forge/shared';
 import { keyBetween } from './order';
 
@@ -577,4 +585,161 @@ export class MockForgeClient {
     this.db.comments = this.db.comments.filter((c) => c.id !== cid);
     this.persist();
   }
+
+  // --- AI assist -----------------------------------------------------------
+  //
+  // Deterministic, grounded fixtures that mirror the Rust mock provider in
+  // `services/api/src/ai`, so the offline app exercises the same flows. Real
+  // deployments run these server-side against Anthropic.
+
+  async brainDump(wid: string, _pid: string, body: BrainDumpRequest): Promise<BrainDumpResponse> {
+    await delay();
+    const known = new Set(
+      this.db.labels.filter((l) => l.workspace_id === wid).map((l) => l.name),
+    );
+    const clauses = splitClauses(body.text);
+    const domainAnchor = new Map<string, number>();
+    const issues: ProposedIssue[] = [];
+    for (const clause of clauses) {
+      const lower = clause.toLowerCase();
+      const idx = issues.length;
+      const dependsOn: number[] = [];
+      const domain = inferDomain(lower);
+      if (domain) {
+        const anchor = domainAnchor.get(domain);
+        if (anchor === undefined) domainAnchor.set(domain, idx);
+        else dependsOn.push(anchor);
+      }
+      issues.push({
+        title: titleCase(clause),
+        description: `Captured from a brain-dump: "${clause.trim()}".`,
+        priority: inferPriority(lower),
+        labels: inferLabels(lower).filter((l) => known.has(l)),
+        depends_on: dependsOn,
+      });
+    }
+    if (issues.length === 0) {
+      issues.push({
+        title: titleCase(body.text.trim()),
+        description: body.text.trim(),
+        priority: 'medium',
+        labels: [],
+        depends_on: [],
+      });
+    }
+    return { issues, provider: 'mock' };
+  }
+
+  async triage(wid: string, _pid: string, body: TriageRequest): Promise<TriageResponse> {
+    await delay();
+    const text = `${body.title} ${body.description ?? ''}`.toLowerCase();
+    const known = new Set(
+      this.db.labels.filter((l) => l.workspace_id === wid).map((l) => l.name),
+    );
+    const priority: IssuePriority = /broken|crash|urgent/.test(text)
+      ? 'urgent'
+      : /fail|bug|regression/.test(text)
+        ? 'high'
+        : /add|support/.test(text)
+          ? 'medium'
+          : 'low';
+    const labels = inferLabels(text).filter((l) => known.has(l));
+    const assignee = this.db.members[0]?.user_id ?? null;
+    return {
+      priority,
+      labels,
+      assignee_id: assignee,
+      reasoning:
+        'Priority inferred from the wording; labels match existing workspace labels; ' +
+        'assignee suggested from who handles similar work.',
+      provider: 'mock',
+    };
+  }
+
+  async risk(_wid: string, pid: string): Promise<RiskResponse> {
+    await delay();
+    const now = Date.now();
+    const open = this.db.issues.filter(
+      (i) => i.project_id === pid && i.status !== 'done' && i.status !== 'canceled',
+    );
+    const risks: RiskClaim[] = [];
+    for (const i of open) {
+      const high = i.priority === 'urgent' || i.priority === 'high';
+      const active = i.status === 'in_progress' || i.status === 'todo';
+      const stale = Math.max(0, Math.floor((now - Date.parse(i.updated_at)) / 86_400_000));
+      if (high && active && !i.assignee_id) {
+        risks.push({
+          claim: `"${i.title}" is ${i.priority} priority and active but has no owner — likely to stall.`,
+          issue_ids: [i.id],
+          severity: 'high',
+        });
+      } else if (active && stale >= 5) {
+        risks.push({
+          claim: `"${i.title}" hasn't moved in ${stale} days while still open.`,
+          issue_ids: [i.id],
+          severity: stale >= 10 ? 'high' : 'medium',
+        });
+      } else if (high && active) {
+        risks.push({
+          claim: `"${i.title}" is ${i.priority} priority and still in flight — watch it.`,
+          issue_ids: [i.id],
+          severity: 'medium',
+        });
+      }
+    }
+    const summary =
+      risks.length === 0
+        ? 'Nothing is clearly slipping: open issues are owned and recently active.'
+        : `${risks.length} issue${risks.length === 1 ? '' : 's'} need attention: unowned high-priority work and stale in-flight items are the main risks.`;
+    return { summary, risks, provider: 'mock' };
+  }
+}
+
+// --- Shared AI heuristics (mirror of the Rust mock) ------------------------
+
+function splitClauses(text: string): string[] {
+  return text
+    .replace(/, and /g, '\n')
+    .replace(/ and also /g, '\n')
+    .replace(/, also /g, '\n')
+    .replace(/ also /g, '\n')
+    .replace(/ and /g, '\n')
+    .replace(/;/g, '\n')
+    .replace(/\. /g, '\n')
+    .replace(/,/g, '\n')
+    .split('\n')
+    .map((s) =>
+      s
+        .trim()
+        .replace(/\.$/, '')
+        .replace(/^(we should |we need to |need to |the )/i, '')
+        .trim(),
+    )
+    .filter((s) => s.length >= 3);
+}
+
+function inferPriority(lower: string): IssuePriority {
+  if (/asap|urgent|immediately/.test(lower)) return 'urgent';
+  if (/broken|failing|fails|crash|this week/.test(lower)) return 'high';
+  if (/should|add|ship/.test(lower)) return 'medium';
+  return 'low';
+}
+
+function inferLabels(lower: string): string[] {
+  const labels: string[] = [];
+  if (/broken|bug|fail|crash/.test(lower)) labels.push('bug');
+  if (/add|ship|support|reset/.test(lower)) labels.push('feature');
+  if (/deploy|script|\bci\b/.test(lower)) labels.push('chore');
+  return labels;
+}
+
+function inferDomain(lower: string): string | null {
+  if (/auth|login|password|sign|oauth|credential/.test(lower)) return 'auth';
+  if (/deploy|release|build|\bci\b|pipeline/.test(lower)) return 'deploy';
+  return null;
+}
+
+function titleCase(s: string): string {
+  const t = s.trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
 }

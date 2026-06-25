@@ -11,6 +11,8 @@ import type { IssuePriority, IssueStatus } from '@forge/shared';
 import { Sidebar } from './Sidebar';
 import { CommandPalette } from './CommandPalette';
 import { HelpOverlay } from './HelpOverlay';
+import { BrainDumpPanel } from './ai/BrainDumpPanel';
+import { RiskPanel } from './ai/RiskPanel';
 import { useUI } from '../lib/ui';
 import { useHotkeys } from '../lib/hotkeys';
 import {
@@ -44,6 +46,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     activeIssueId,
     selectedIssueId,
     openIssue,
+    aiPanel,
+    setAiPanel,
   } = useUI();
 
   const focusIssue = issues?.find((i) => i.id === (activeIssueId ?? selectedIssueId)) ?? undefined;
@@ -78,8 +82,25 @@ export function AppShell({ children }: { children: ReactNode }) {
           updateIssue.mutate({ id, patch: { assignee_id: assignee } })
         }
         onOpenIssue={openIssue}
+        onBrainDump={pid ? () => setAiPanel('brain-dump') : undefined}
+        onRiskReview={pid ? () => setAiPanel('risk') : undefined}
       />
       <HelpOverlay />
+
+      {pid && aiPanel === 'brain-dump' && (
+        <BrainDumpPanel wid={wid} pid={pid} onClose={() => setAiPanel(null)} />
+      )}
+      {pid && aiPanel === 'risk' && (
+        <RiskPanel
+          wid={wid}
+          pid={pid}
+          onClose={() => setAiPanel(null)}
+          onOpenIssue={(id) => {
+            setAiPanel(null);
+            openIssue(id);
+          }}
+        />
+      )}
     </div>
   );
 }

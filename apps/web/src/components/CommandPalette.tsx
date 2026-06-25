@@ -37,6 +37,10 @@ export interface PaletteContext {
   onSetPriority: (id: string, priority: IssuePriority) => void;
   onSetAssignee: (id: string, assignee: string | null) => void;
   onOpenIssue: (id: string) => void;
+  /** Open the brain-dump overlay (only meaningful inside a project). */
+  onBrainDump?: () => void;
+  /** Open the "what's at risk" review (only meaningful inside a project). */
+  onRiskReview?: () => void;
 }
 
 type Page = 'root' | 'status' | 'priority' | 'assignee';
@@ -135,6 +139,32 @@ export function CommandPalette(ctx: PaletteContext) {
           }
         },
       });
+      if (ctx.onBrainDump) {
+        cmds.push({
+          id: 'ai-brain-dump',
+          title: 'Brain-dump to issues…',
+          group: 'AI',
+          keywords: 'ai claude generate paste note triage capture',
+          icon: <SparkGlyph />,
+          run: () => {
+            ctx.onBrainDump?.();
+            close();
+          },
+        });
+      }
+      if (ctx.onRiskReview) {
+        cmds.push({
+          id: 'ai-risk',
+          title: "What's at risk?",
+          group: 'AI',
+          keywords: 'ai claude summary slipping risk review status',
+          icon: <SparkGlyph />,
+          run: () => {
+            ctx.onRiskReview?.();
+            close();
+          },
+        });
+      }
     }
 
     if (ctx.focusIssue) {
@@ -325,6 +355,14 @@ function PlusGlyph() {
         strokeWidth="1.5"
         strokeLinecap="round"
       />
+    </svg>
+  );
+}
+
+function SparkGlyph() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" className="text-ember" aria-hidden>
+      <path d="M8 1.5l1.3 3.7 3.7 1.3-3.7 1.3L8 11.5 6.7 7.8 3 6.5l3.7-1.3z" fill="currentColor" />
     </svg>
   );
 }

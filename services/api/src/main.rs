@@ -23,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
     run_migrations(&pool).await?;
     tracing::info!("migrations applied");
 
-    let state = AppState { pool, config };
+    let state = AppState::new(pool, config);
     // Allow the browser-served web app (a different origin in dev: :5173, and
     // the desktop webview) to call the API and the realtime server.
     let app = app(state)

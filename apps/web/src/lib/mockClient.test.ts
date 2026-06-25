@@ -51,4 +51,50 @@ describe('MockForgeClient', () => {
     const relabeled = await api.setIssueLabels(wid, pid, issue!.id, { label_ids: [] });
     expect(relabeled.label_ids).toEqual([]);
   });
+
+  // --- AI assist (mirrors the Rust mock provider) --------------------------
+
+  it('brain-dumps a note into discrete issues with a detected dependency', async () => {
+    const { api, wid, pid } = await context();
+    const res = await api.brainDump(wid, pid, {
+      text: 'need to ship auth this week, the login page is broken, and we should add password reset, also the deploy script keeps failing',
+    });
+    expect(res.provider).toBe('mock');
+    expect(res.issues.length).toBeGreaterThanOrEqual(3);
+    for (const issue of res.issues) {
+      expect(issue.title.length).toBeGreaterThan(0);
+      expect(['none', 'low', 'medium', 'high', 'urgent']).toContain(issue.priority);
+    }
+    // Suggested labels are filtered to ones that exist in the workspace.
+    const names = new Set((await api.listLabels(wid)).map((l) => l.name));
+    for (const issue of res.issues) {
+      for (const label of issue.labels) expect(names.has(label)).toBe(true);
+    }
+    // A dependency was detected, and every index is in range.
+    const deps = res.issues.flatMap((i) => i.depends_on);
+    expect(deps.length).toBeGreaterThan(0);
+    for (const d of deps) expect(d).toBeLessThan(res.issues.length);
+  });
+
+  it('grounds the risk summary in real issues only', async () => {
+    const { api, wid, pid } = await context();
+    const validIds = new Set((await api.listIssues(wid, pid)).map((i) => i.id));
+    const res = await api.risk(wid, pid);
+    expect(res.provider).toBe('mock');
+    expect(typeof res.summary).toBe('string');
+    for (const risk of res.risks) {
+      expect(risk.issue_ids.length).toBeGreaterThan(0);
+      for (const id of risk.issue_ids) expect(validIds.has(id)).toBe(true);
+    }
+  });
+
+  it('triages an issue with a grounded assignee and labels', async () => {
+    const { api, wid, pid } = await context();
+    const memberIds = new Set((await api.listMembers()).map((m) => m.user_id));
+    const labelNames = new Set((await api.listLabels(wid)).map((l) => l.name));
+    const res = await api.triage(wid, pid, { title: 'Login page is broken on Safari' });
+    expect(['none', 'low', 'medium', 'high', 'urgent']).toContain(res.priority);
+    if (res.assignee_id) expect(memberIds.has(res.assignee_id)).toBe(true);
+    for (const l of res.labels) expect(labelNames.has(l)).toBe(true);
+  });
 });

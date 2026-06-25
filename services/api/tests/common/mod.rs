@@ -56,8 +56,11 @@ impl TestApp {
             jwt_secret: "integration-test-secret".to_string(),
             jwt_ttl_secs: 3600,
             github: None,
+            // No key in tests → the AI layer uses the deterministic mock
+            // provider, so the suite needs no Anthropic access.
+            anthropic: None,
         };
-        let state = AppState { pool, config };
+        let state = AppState::new(pool, config);
         let router = app(state);
         TestApp { router }
     }

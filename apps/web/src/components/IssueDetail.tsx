@@ -25,6 +25,7 @@ import { issueRef, relativeTime, PRIORITY_LABEL } from '../lib/meta';
 import { Markdown } from './Markdown';
 import { AssigneePicker, LabelPicker, PriorityPicker, StatusPicker } from './pickers';
 import { Avatar, Button, useDismiss } from './ui';
+import { TriageChips } from './ai/TriageChips';
 
 export function IssueDetail({
   wid,
@@ -138,6 +139,21 @@ export function IssueDetail({
                 />
               </Prop>
             </dl>
+
+            <TriageChips
+              wid={wid}
+              pid={pid}
+              issue={issue}
+              members={members ?? []}
+              labels={labels ?? []}
+              onPriority={(p) => patch({ priority: p })}
+              onAssignee={(id) => patch({ assignee_id: id })}
+              onAddLabel={(id) => {
+                if (!issue.label_ids.includes(id)) {
+                  setLabels.mutate({ id: issue.id, labelIds: [...issue.label_ids, id] });
+                }
+              }}
+            />
 
             <DescriptionEditor
               key={`${issue.id}-desc`}

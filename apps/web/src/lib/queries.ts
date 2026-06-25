@@ -16,6 +16,7 @@ import type {
   IssueStatus,
   Label,
   Project,
+  TriageRequest,
   User,
   Workspace,
   WorkspaceMember,
@@ -283,6 +284,23 @@ export function useCreateLabel(wid: string) {
       api.createLabel(wid, { name, color }),
     onSuccess: (l) => qc.setQueryData<Label[]>(qk.labels(wid), (prev) => [...(prev ?? []), l]),
   });
+}
+
+// --- AI assist -------------------------------------------------------------
+
+/** Turn a brain-dump into proposed issues (server-side; nothing is created). */
+export function useBrainDump(wid: string, pid: string) {
+  return useMutation({ mutationFn: (text: string) => api.brainDump(wid, pid, { text }) });
+}
+
+/** Suggest priority/labels/assignee for an issue or draft. */
+export function useTriage(wid: string, pid: string) {
+  return useMutation({ mutationFn: (body: TriageRequest) => api.triage(wid, pid, body) });
+}
+
+/** Summarize what's at risk across the project's open issues. */
+export function useRisk(wid: string, pid: string) {
+  return useMutation({ mutationFn: () => api.risk(wid, pid) });
 }
 
 // --- Derived helpers --------------------------------------------------------

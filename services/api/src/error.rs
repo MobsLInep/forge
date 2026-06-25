@@ -23,6 +23,12 @@ pub enum AppError {
     NotFound(&'static str),
     #[error("{0}")]
     Conflict(String),
+    /// An upstream dependency (e.g. the Anthropic API) failed or returned
+    /// something we can't use. Unlike [`AppError::Internal`], the message is
+    /// safe to show the client (it never contains secrets or raw upstream
+    /// payloads — just a stable explanation).
+    #[error("{0}")]
+    Upstream(String),
     /// Anything unexpected (DB failure, hashing failure, etc.). The detail is
     /// logged but never sent to the client.
     #[error("internal error")]
@@ -42,6 +48,7 @@ impl AppError {
             AppError::Forbidden => (StatusCode::FORBIDDEN, "forbidden", self.to_string()),
             AppError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
             AppError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
+            AppError::Upstream(m) => (StatusCode::BAD_GATEWAY, "upstream", m.clone()),
             AppError::Internal(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",

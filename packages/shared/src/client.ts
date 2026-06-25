@@ -3,6 +3,8 @@ import {
   type AddMemberRequest,
   type ApiErrorBody,
   type AuthResponse,
+  type BrainDumpRequest,
+  type BrainDumpResponse,
   type Comment,
   type CommentRequest,
   type CreateIssueRequest,
@@ -17,7 +19,10 @@ import {
   type MoveIssueRequest,
   type Project,
   type RegisterRequest,
+  type RiskResponse,
   type SetIssueLabelsRequest,
+  type TriageRequest,
+  type TriageResponse,
   type UpdateIssueRequest,
   type UpdateLabelRequest,
   type UpdateProjectRequest,
@@ -262,5 +267,26 @@ export class ForgeClient {
       'DELETE',
       `/workspaces/${wid}/projects/${pid}/issues/${iid}/comments/${cid}`,
     );
+  }
+
+  // --- AI assist (Phase 4) -------------------------------------------------
+
+  /** Turn a messy note into proposed issues for review (nothing is created). */
+  brainDump(wid: string, pid: string, body: BrainDumpRequest): Promise<BrainDumpResponse> {
+    return this.request<BrainDumpResponse>(
+      'POST',
+      `/workspaces/${wid}/projects/${pid}/ai/brain-dump`,
+      body,
+    );
+  }
+
+  /** Suggest priority, labels, and assignee for an issue (grounded). */
+  triage(wid: string, pid: string, body: TriageRequest): Promise<TriageResponse> {
+    return this.request<TriageResponse>('POST', `/workspaces/${wid}/projects/${pid}/ai/triage`, body);
+  }
+
+  /** Summarize what's at risk across the project's open issues (grounded). */
+  risk(wid: string, pid: string): Promise<RiskResponse> {
+    return this.request<RiskResponse>('POST', `/workspaces/${wid}/projects/${pid}/ai/risk`);
   }
 }

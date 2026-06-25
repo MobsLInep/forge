@@ -55,7 +55,7 @@ forge/
 - **Phase 1 — Foundations (current).** DB schema + migrations, auth (GitHub OAuth + JWT), shared API client wired to a real `users`/`projects` endpoint, app shell with routing. _Backend slice landed:_ SQLx migrations (`services/api/migrations`), Argon2 + JWT auth with a workspace-scoping extractor, workspace-scoped CRUD for workspaces/projects/issues/labels/comments, fractional-index issue ordering (`src/order.rs`), shared TS types + client (`packages/shared`), and Postgres integration tests. The web app shell/routing is the remaining Phase 1 work. New backend deps (consistent with the locked stack): `sqlx`, `argon2`, `jsonwebtoken`, `reqwest`, `validator`. Integration tests need Postgres via `TEST_DATABASE_URL` (CI runs a `postgres:16` service; locally use the docker-compose db).
 - **Phase 2 — Core work-management.** Projects, issues/tasks CRUD, list/board views, keyboard-first command palette.
 - **Phase 3 — Realtime (done).** `services/sync` is a Rust + Axum WebSocket server speaking the Yjs / Hocuspocus-V2 protocol via the `hocuspocus-rs` crate; the web app collaborates through Yjs + `@hocuspocus/provider`. Live board/issue editing and ordering merge as CRDT changes, presence (live avatars + who's-editing) rides Yjs awareness, and the server persists to Postgres and writes through to the relational `issues` table. See **Realtime architecture** below. (Redis-backed fanout is the documented scale-up path, not yet built.)
-- **Phase 4 — AI-native.** Anthropic-powered assist (triage, summarize, draft), surfaced through the command palette.
+- **Phase 4 — AI-native (done).** Anthropic-powered assist, all server-side (the key never reaches the client), surfaced through the command palette and issue panel. Three features: **brain-dump → issues** (a messy note becomes schema-validated proposed issues with priority/labels/dependencies, reviewed before commit), **smart triage** (priority/labels/assignee suggestions as accept/reject chips), and **what's at risk** (a grounded summary of what's slipping). The Anthropic call sits behind the `AiProvider` trait (`services/api/src/ai`), so features are unit-tested against a mock and the whole stack runs offline (and CI runs key-free) via a deterministic mock provider selected when `ANTHROPIC_API_KEY` is unset. See **AI architecture** below.
 - **Phase 5 — Desktop polish & release.** Tauri packaging, auto-update, native menus/shortcuts, signed builds.
 
 ## Realtime architecture (Phase 3)
@@ -108,6 +108,42 @@ each instance subscribes to a project's stream, publishes local updates to it,
 and applies remote ones to its in-memory doc — turning the registry into a shared
 bus so any instance can serve any room. Persistence/write-through stays as is.
 Redis is already provisioned in `docker-compose.yml` (`REDIS_URL`) for this.
+
+## AI architecture (Phase 4)
+
+**All AI logic is server-side** in `services/api/src/ai`. The browser only ever
+sends inputs and receives structured, validated results — the Anthropic key
+never leaves the API process.
+
+**Provider seam.** Every feature talks to the `AiProvider` trait
+(`ai/provider.rs`), not Anthropic directly. Two implementations: `AnthropicProvider`
+(raw HTTP over `reqwest` to `POST /v1/messages`, model `claude-opus-4-8`, with
+structured outputs via `output_config.format` to constrain the response to our
+JSON schema — there is no official Anthropic Rust SDK, so raw HTTP is correct
+here) and `MockProvider` (deterministic, grounded fixtures). `AiEngine` wraps the
+chosen provider with a small in-memory response cache. The provider is selected
+in `AppState::new` from config: real when `ANTHROPIC_API_KEY` is set, mock
+otherwise — so dev, the integration suite, and CI all run without a key.
+
+**Endpoints** (workspace-scoped, member-authorized, under
+`/workspaces/:wid/projects/:pid/ai`): `POST .../brain-dump`, `POST .../triage`,
+`POST .../risk`.
+
+**Validation & grounding.** Brain-dump output is parsed with serde and validated
+(non-empty issues, in-range dependency indices); on malformed output the model is
+nudged once and retried, then a clean `502` rather than a leaked payload
+(`ai/mod.rs::parse_with_retry`). Triage suggestions are grounded against the real
+workspace — labels filtered to ones that exist, assignee confirmed a member
+(`triage::ground`). Risk claims reference issues by short refs (`i1`, `i2`, …)
+that map to real ids server-side; any ref the model invents is dropped and a
+claim left without support is discarded (`risk::ground`), so a summary can never
+cite a nonexistent issue. The grounding functions are pure and unit-tested.
+
+**Client.** `@forge/shared` adds the AI types + `ForgeClient.brainDump/triage/risk`.
+The web app surfaces them through the command palette (**Brain-dump to issues**,
+**What's at risk?**) and the issue detail panel (triage chips):
+`apps/web/src/components/ai/`. The offline mock (`VITE_FORGE_MOCK=1`) mirrors the
+Rust mock provider so the whole flow works without a backend.
 
 ## Conventions
 

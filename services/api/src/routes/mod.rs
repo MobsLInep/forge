@@ -4,7 +4,9 @@ mod auth;
 mod comments;
 mod issues;
 mod labels;
-mod projects;
+// `pub(crate)` so the AI layer (`crate::ai`) can reuse `load_project` for its
+// own workspace-scoped authorization.
+pub(crate) mod projects;
 mod workspaces;
 
 use axum::{routing::get, Json, Router};
@@ -22,6 +24,7 @@ use crate::state::AppState;
 /// * `.../projects/:pid/issues`         — issue CRUD + reordering + labels
 /// * `.../issues/:iid/comments`         — comment CRUD
 /// * `/workspaces/:wid/labels`          — label CRUD
+/// * `.../projects/:pid/ai/*`           — AI assist (brain-dump, triage, risk)
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -31,6 +34,7 @@ pub fn router(state: AppState) -> Router {
         .merge(issues::routes())
         .merge(comments::routes())
         .merge(labels::routes())
+        .merge(crate::ai::routes())
         .with_state(state)
 }
 

@@ -15,6 +15,8 @@ import {
   ForgeClient,
   type AddMemberRequest,
   type AuthResponse,
+  type BrainDumpRequest,
+  type BrainDumpResponse,
   type Comment,
   type CommentRequest,
   type CreateIssueRequest,
@@ -28,7 +30,10 @@ import {
   type MoveIssueRequest,
   type Project,
   type RegisterRequest,
+  type RiskResponse,
   type SetIssueLabelsRequest,
+  type TriageRequest,
+  type TriageResponse,
   type UpdateIssueRequest,
   type UpdateProjectRequest,
   type User,
@@ -67,6 +72,9 @@ export interface Api {
   listComments(wid: string, pid: string, iid: string): Promise<Comment[]>;
   createComment(wid: string, pid: string, iid: string, body: CommentRequest): Promise<Comment>;
   deleteComment(wid: string, pid: string, iid: string, cid: string): Promise<void>;
+  brainDump(wid: string, pid: string, body: BrainDumpRequest): Promise<BrainDumpResponse>;
+  triage(wid: string, pid: string, body: TriageRequest): Promise<TriageResponse>;
+  risk(wid: string, pid: string): Promise<RiskResponse>;
 }
 
 const TOKEN_KEY = 'forge.token';

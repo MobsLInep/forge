@@ -10,6 +10,19 @@ pub struct Config {
     /// How long an issued session token stays valid.
     pub jwt_ttl_secs: i64,
     pub github: Option<GithubOauth>,
+    /// Anthropic credentials for the Phase-4 AI features. Optional: when unset,
+    /// the AI layer falls back to a deterministic mock provider, so the API
+    /// (and CI) runs end-to-end without a key. See `crate::ai`.
+    pub anthropic: Option<AnthropicConfig>,
+}
+
+/// Anthropic API access for AI-native assist. The key never leaves the server —
+/// only the structured results of a call are returned to the client.
+#[derive(Clone)]
+pub struct AnthropicConfig {
+    pub api_key: String,
+    /// Model id. Defaults to the latest Opus (`claude-opus-4-8`).
+    pub model: String,
 }
 
 /// GitHub OAuth app credentials. Optional: when unset, the GitHub sign-in
@@ -48,11 +61,23 @@ impl Config {
             _ => None,
         };
 
+        let anthropic = env::var("ANTHROPIC_API_KEY")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|api_key| AnthropicConfig {
+                api_key,
+                model: env::var("ANTHROPIC_MODEL")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "claude-opus-4-8".to_string()),
+            });
+
         Ok(Self {
             database_url,
             jwt_secret,
             jwt_ttl_secs: 60 * 60 * 24 * 7, // 7 days
             github,
+            anthropic,
         })
     }
 }

@@ -4,6 +4,7 @@
 //! binary, so integration tests can build the exact same router against a test
 //! database without binding a socket.
 
+pub mod ai;
 pub mod auth;
 pub mod config;
 pub mod error;
