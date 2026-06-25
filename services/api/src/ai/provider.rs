@@ -174,11 +174,14 @@ impl AiEngine {
     }
 }
 
-/// A shared HTTP client with conservative timeouts, so a dead free endpoint
-/// fails fast and the chain moves on instead of hanging the request.
+/// A shared HTTP client. The short `connect_timeout` makes a dead host (refused
+/// or unresolvable) fail fast so the chain moves on, while the longer overall
+/// `timeout` gives a *reachable* free model room to finish — these run slow,
+/// reasoning models, and a 30s cap was clipping legitimate completions on the
+/// larger prompts (brain-dump) and dropping them to the mock.
 fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(6))
         .build()
         .unwrap_or_default()
