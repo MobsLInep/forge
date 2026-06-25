@@ -11,6 +11,7 @@ function issue(id: string, over: Partial<Issue> = {}): Issue {
   return {
     id,
     project_id: 'p',
+    number: 1,
     title: `Title ${id}`,
     description: null,
     status: 'backlog',

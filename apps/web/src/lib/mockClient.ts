@@ -266,9 +266,10 @@ function seed(): Db {
     ],
   ];
 
-  const issues: Issue[] = specs.map(([title, status, priority, assignee, lbls, desc, mins]) => ({
+  const issues: Issue[] = specs.map(([title, status, priority, assignee, lbls, desc, mins], idx) => ({
     id: uid(),
     project_id: pid,
+    number: idx + 1,
     title,
     description: desc,
     status,
@@ -453,10 +454,12 @@ export class MockForgeClient {
         .map((i) => i.order_key)
         .sort()
         .at(-1) ?? null;
+    const nextNumber = inProject.reduce((max, i) => Math.max(max, i.number), 0) + 1;
     const now = new Date().toISOString();
     const issue: Issue = {
       id: uid(),
       project_id: pid,
+      number: nextNumber,
       title: body.title,
       description: body.description ?? null,
       status: body.status ?? 'backlog',

@@ -21,6 +21,7 @@ function issue(over: Partial<Issue> = {}): Issue {
   return {
     id: 'i1',
     project_id: 'p1',
+    number: 1,
     title: 'Reduce cold-start time',
     description: null,
     status: 'todo',

@@ -1,0 +1,41 @@
+# Keep build contexts small and reproducible. Anything generated locally is
+# rebuilt inside the image, so it must never be copied in.
+
+# Dependencies / package manager state
+node_modules/
+**/node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+**/dist/
+**/build/
+*.tsbuildinfo
+
+# Rust / Tauri build artifacts (huge; rebuilt in the builder stage)
+target/
+**/target/
+apps/desktop/src-tauri/gen/
+
+# Secrets and local env — never bake into an image
+.env
+.env.*
+!.env.example
+!.env.prod.example
+
+# VCS / editor / OS
+.git/
+.github/
+.idea/
+.vscode/
+.DS_Store
+*.log
+
+# Docs and CI don't belong in runtime images
+docs/
+coverage/
+
+# Playwright / test artifacts
+**/test-results/
+**/playwright-report/

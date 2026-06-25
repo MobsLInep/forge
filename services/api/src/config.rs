@@ -7,6 +7,10 @@ use std::env;
 pub struct Config {
     pub database_url: String,
     pub jwt_secret: String,
+    /// Address the HTTP server binds to. Defaults to `127.0.0.1:8080` for local
+    /// dev; set `API_BIND_ADDR=0.0.0.0:8080` in containers so the port is
+    /// reachable from outside the container. Set via `API_BIND_ADDR`.
+    pub bind_addr: String,
     /// How long an issued session token stays valid.
     pub jwt_ttl_secs: i64,
     /// Public origin the API is reachable at (no trailing slash), used to build
@@ -90,10 +94,13 @@ impl Config {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "http://localhost:8080".to_string());
 
+        let bind_addr = env::var("API_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
+
         Ok(Self {
             database_url,
             jwt_secret,
             jwt_ttl_secs: 60 * 60 * 24 * 7, // 7 days
+            bind_addr,
             public_base_url,
             github,
             ai_offline,

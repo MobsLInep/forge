@@ -9,6 +9,8 @@ import type { Issue } from '@forge/shared';
 import { buildRefMap, useLabels, useMembers, useProjects } from '../lib/queries';
 import { useCollabProject, type ConnStatus, type Peer } from '../lib/collab';
 import { PRIORITY_RANK, STATUS_ORDER } from '../lib/meta';
+import { useAuth } from '../lib/auth';
+import { isDesktop, notifyDesktop, OPEN_ISSUE_EVENT, type IssueTarget } from '../lib/desktop';
 import { useUI } from '../lib/ui';
 import { useHotkeys } from '../lib/hotkeys';
 import { IssueList } from '../components/IssueList';
@@ -45,6 +47,36 @@ export function ProjectView() {
 
   const { activeIssueId, openIssue, closeIssue, setSelectedIssueId, paletteOpen, helpOpen } =
     useUI();
+  const { user } = useAuth();
+
+  // Deep links (forge://issue/<wid>/<pid>/<iid>) navigate here, then ask this
+  // mounted view to open the issue panel. Desktop-only; a no-op on the web.
+  useEffect(() => {
+    function onOpen(e: Event) {
+      const detail = (e as CustomEvent<IssueTarget>).detail;
+      if (detail && detail.pid === pid) openIssue(detail.iid);
+    }
+    window.addEventListener(OPEN_ISSUE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_ISSUE_EVENT, onOpen);
+  }, [pid, openIssue]);
+
+  // Native desktop notification when an issue becomes assigned to me. We diff
+  // assignee_id across renders and skip the first load so there's no storm.
+  const prevAssignees = useRef<Map<string, string | null> | null>(null);
+  useEffect(() => {
+    if (!isDesktop() || !user) return;
+    const list = issues ?? [];
+    const current = new Map(list.map((i) => [i.id, i.assignee_id ?? null]));
+    const prev = prevAssignees.current;
+    prevAssignees.current = current;
+    if (!prev) return;
+    for (const issue of list) {
+      const after = issue.assignee_id ?? null;
+      if (after === user.id && (prev.get(issue.id) ?? null) !== user.id) {
+        void notifyDesktop('Assigned to you', issue.title);
+      }
+    }
+  }, [issues, user]);
 
   const [view, setView] = useState<ViewMode>('list');
   const [sort, setSort] = useState<SortKey>('manual');

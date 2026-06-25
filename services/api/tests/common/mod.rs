@@ -55,6 +55,7 @@ impl TestApp {
             database_url: test_url,
             jwt_secret: "integration-test-secret".to_string(),
             jwt_ttl_secs: 3600,
+            bind_addr: "127.0.0.1:0".to_string(),
             public_base_url: "http://localhost:8080".to_string(),
             github: None,
             // Force the deterministic mock provider: the suite asserts on its

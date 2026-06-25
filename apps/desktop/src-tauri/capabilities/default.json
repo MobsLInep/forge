@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Default capability set for the forge desktop shell.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "notification:default"]
 }

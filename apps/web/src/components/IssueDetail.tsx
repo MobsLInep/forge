@@ -22,6 +22,8 @@ import {
   useUpdateIssue,
 } from '../lib/queries';
 import { issueRef, relativeTime, PRIORITY_LABEL } from '../lib/meta';
+import { useAuth } from '../lib/auth';
+import { extractMentions, isDesktop, notifyDesktop } from '../lib/desktop';
 import { Markdown } from './Markdown';
 import { AssigneePicker, LabelPicker, PriorityPicker, StatusPicker } from './pickers';
 import { Avatar, Button, useDismiss } from './ui';
@@ -333,6 +335,25 @@ function Comments({
   const remove = useDeleteComment(wid, pid, issueId);
   const byId = memberLookup(members);
   const [body, setBody] = useState('');
+  const { user } = useAuth();
+
+  // Native desktop notification when a newly-arrived comment @mentions me.
+  // Diff comment ids across renders; skip the first load and my own comments.
+  const seenComments = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!isDesktop() || !user || !comments) return;
+    const prev = seenComments.current;
+    seenComments.current = new Set(comments.map((c) => c.id));
+    if (!prev) return;
+    const myName = members.find((m) => m.user_id === user.id)?.name ?? user.name;
+    for (const c of comments) {
+      if (prev.has(c.id) || c.author_id === user.id) continue;
+      if (extractMentions(c.body, [myName]).length > 0) {
+        const author = byId.get(c.author_id)?.name ?? 'Someone';
+        void notifyDesktop(`${author} mentioned you`, c.body.slice(0, 120));
+      }
+    }
+  }, [comments, user, members, byId]);
 
   function submit() {
     const trimmed = body.trim();

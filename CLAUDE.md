@@ -62,8 +62,17 @@ forge/
   commit → in progress, merged PR → done — each with an activity-log entry linking
   the commit/PR and, optionally, a Claude summary of what a merged PR changed.
   Webhooks are HMAC-verified, idempotent on redelivery, and store no GitHub token.
-  See **GitHub integration** below. _Remaining:_ Tauri packaging, auto-update,
-  native menus/shortcuts, signed builds.
+  See **GitHub integration** below.
+- **Phase 6 — Packaging & deploy (done).** Make forge installable and deployable
+  everywhere. _Desktop:_ the Tauri shell now bundles for Windows (MSI/NSIS),
+  macOS (.dmg, universal), and Linux (AppImage/deb), with system tray, native
+  notifications (assignments/mentions), `forge://` deep links, and best-effort
+  auto-update — all feature-detected so the web build is untouched. _SaaS:_
+  `forge-api`/`forge-sync`/`forge-web` are containerized; `docker-compose.prod.yml`
+  runs the full stack (single published origin, nginx reverse-proxies `/api` +
+  `/sync`, no CORS), healthcheck-ordered. CI gains `release.yml` (signed cross-OS
+  desktop artifacts → GitHub Release on tag) and `deploy.yml` (images → GHCR). See
+  **Packaging & deploy** below and `docs/deployment.md` + `docs/desktop-builds.md`.
 
 ## Realtime architecture (Phase 3)
 
@@ -222,6 +231,54 @@ user's GitHub account.
 (signed PR-merge → done + linked activity + AI summary, idempotent redelivery,
 forged-signature `401`, PR-open → in progress, unknown-ref ignored, ping).
 
+## Packaging & deploy (Phase 6)
+
+**Desktop bundling.** `apps/desktop/src-tauri/tauri.conf.json` bundles per OS —
+Windows `msi`+`nsis`, macOS `app`+`dmg` (universal in CI), Linux `appimage`+`deb`
+(deb depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`). Full icon set
+(`.ico`/`.icns`/PNGs) lives in `src-tauri/icons/`. `createUpdaterArtifacts` is
+**false** in the committed config so unsigned local builds never need a signing
+key; the release workflow flips it on only when the key secret is present.
+
+**Native features** (`src-tauri/src/lib.rs`, additive — the web UI never forks).
+single-instance (first plugin) + deep-link register the `forge://` scheme and
+forward URLs; a tray gives show / check-updates / quit; the updater checks on
+startup and from the tray (best-effort, swallows errors). The JS half is
+`apps/web/src/lib/desktop.ts`, which feature-detects Tauri via the global API
+(`app.withGlobalTauri`) and no-ops in the browser: `notifyDesktop` raises OS
+toasts (issue assigned to me; comment that @mentions me — `extractMentions`),
+`initDesktopBridge` listens for `forge://deep-link` (parse `forge://issue/<wid>/
+<pid>/<iid>` → navigate + open) and `forge://update-available`. Notification
+permission is granted via the `notification:default` capability.
+
+**Containers.** Three multi-stage Dockerfiles, all built from the **repo root**
+context (api/sync share `Cargo.lock`; forge-sync depends on forge-api by path;
+web is a pnpm workspace): `services/api/Dockerfile` + `services/sync/Dockerfile`
+(Rust → `debian:bookworm-slim`, non-root, embedded migrations, `/health`
+healthcheck) and `apps/web/Dockerfile` (Vite build on `node:22` → `nginx:alpine`).
+Runtime queries (no `sqlx::query!` macros) mean no DB is needed at image-build
+time. `API_BIND_ADDR` (new, default `127.0.0.1:8080`) is set to `0.0.0.0:8080` in
+containers.
+
+**Prod compose.** `docker-compose.prod.yml` (env from `.env.prod`, see
+`.env.prod.example`) runs api+sync+web+Postgres+Redis. **Single published
+origin:** only `forge-web` exposes a port; its nginx (`apps/web/nginx.conf`)
+reverse-proxies `/api/` → api and `/sync` (WebSocket-upgraded) → sync, so there's
+**no CORS surface** and TLS terminates once. The web image is origin-agnostic:
+built with `VITE_API_BASE_URL=/api` and `VITE_SYNC_BASE_URL=auto` (collab.ts
+derives `ws(s)://<host>/sync` at runtime — works behind any hostname/TLS without
+a rebuild). Healthcheck-gated `depends_on` orders startup (postgres → api/sync →
+web). One-command bring-up: `docker compose -f docker-compose.prod.yml --env-file
+.env.prod up --build` → http://localhost:8088.
+
+**CI/CD.** `.github/workflows/release.yml` (tag `v*`) builds the desktop app on
+mac/win/linux via `tauri-action`, signs+notarizes when secrets are present (else
+unsigned), and publishes installers to a GitHub Release.
+`.github/workflows/deploy.yml` builds+pushes `forge-{api,sync,web}` images to
+GHCR (`docker/build-push-action`, gha cache) on `main` and tags. Both degrade
+gracefully without optional signing secrets. Docs: `docs/deployment.md`,
+`docs/desktop-builds.md` (the latter documents code-signing costs honestly).
+
 ## Conventions
 
 - **Ports (dev):** web `5173`, API `8080`, sync `8081`, Postgres `5432`, Redis `6379`.
@@ -243,5 +300,10 @@ cargo run -p forge-sync # realtime sync server at ws://:8081/sync
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test
-docker compose up -d    # Postgres + Redis
+docker compose up -d    # Postgres + Redis (dev)
+pnpm desktop:build      # build OS installers (needs webkit2gtk etc. — see docs/desktop-builds.md)
+
+# Full prod stack (api + sync + web + Postgres + Redis), single origin at :8088:
+cp .env.prod.example .env.prod   # then set JWT_SECRET
+docker compose -f docker-compose.prod.yml --env-file .env.prod up --build
 ```

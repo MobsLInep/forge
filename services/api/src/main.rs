@@ -3,8 +3,6 @@
 //! Reads configuration from the environment, connects to Postgres, applies
 //! migrations, and serves the router built in the `forge_api` library crate.
 
-use std::net::SocketAddr;
-
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -19,6 +17,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Config::from_env()?;
+    let bind_addr = config.bind_addr.clone();
     let pool = connect_pool(&config.database_url).await?;
     run_migrations(&pool).await?;
     tracing::info!("migrations applied");
@@ -30,10 +29,9 @@ async fn main() -> anyhow::Result<()> {
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http());
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 8080));
-    tracing::info!("forge-api listening on http://{addr}");
+    let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
+    tracing::info!("forge-api listening on http://{bind_addr}");
 
-    let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
     Ok(())
 }

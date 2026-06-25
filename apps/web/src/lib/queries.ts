@@ -171,6 +171,8 @@ export function useCreateIssue(wid: string, pid: string) {
       const optimistic: Issue = {
         id: `optimistic-${now}`,
         project_id: pid,
+        // Real number is assigned by the server; placeholder until it responds.
+        number: 0,
         title: body.title,
         description: body.description ?? null,
         status: body.status ?? 'backlog',

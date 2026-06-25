@@ -1,0 +1,106 @@
+# Production-style stack for forge: api + sync + web + Postgres + Redis.
+#
+# One-command local bring-up (builds the three images and starts everything):
+#   cp .env.prod.example .env.prod
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up --build
+#
+# Then open http://localhost:${WEB_PORT:-8088}. The web container is the only
+# published HTTP port; it reverse-proxies /api and /sync to the backends, which
+# stay on the internal network. Postgres/Redis are not published either.
+#
+# To run from prebuilt registry images instead of building locally, drop
+# `--build` and set FORGE_IMAGE_TAG / the image refs (see the deploy workflow).
+
+name: forge
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-forge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-forge}
+      POSTGRES_DB: ${POSTGRES_DB:-forge}
+    volumes:
+      - forge-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-forge} -d ${POSTGRES_DB:-forge}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - forge-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    image: ${API_IMAGE:-forge-api:local}
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      API_BIND_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD:-forge}@postgres:5432/${POSTGRES_DB:-forge}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env.prod}
+      # Public origin the API is reachable at (through the web proxy), used to
+      # build the GitHub webhook URL shown when a project links a repo.
+      FORGE_PUBLIC_URL: ${FORGE_PUBLIC_URL:-http://localhost:8088/api}
+      # AI is key-less by default: a free-provider fallback chain ending in a
+      # deterministic mock, so no key is ever required. Set FORGE_AI_OFFLINE=1
+      # to skip the live providers and always use the mock (fast + offline).
+      FORGE_AI_OFFLINE: ${FORGE_AI_OFFLINE:-}
+      # Optional GitHub OAuth sign-in (leave blank to disable).
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      GITHUB_OAUTH_REDIRECT_URL: ${GITHUB_OAUTH_REDIRECT_URL:-http://localhost:8088/api/auth/github/callback}
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  sync:
+    image: ${SYNC_IMAGE:-forge-sync:local}
+    build:
+      context: .
+      dockerfile: services/sync/Dockerfile
+    restart: unless-stopped
+    environment:
+      SYNC_BIND_ADDR: 0.0.0.0:8081
+      DATABASE_URL: postgres://${POSTGRES_USER:-forge}:${POSTGRES_PASSWORD:-forge}@postgres:5432/${POSTGRES_DB:-forge}
+      # Must match the API so both services trust the same session tokens.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env.prod}
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: ${WEB_IMAGE:-forge-web:local}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Single-origin: the SPA talks to /api and ws(s)://<host>/sync, both
+        # served by this container's nginx. Override for a split-origin deploy.
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_SYNC_BASE_URL: ${VITE_SYNC_BASE_URL:-auto}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8088}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+      sync:
+        condition: service_healthy
+
+volumes:
+  forge-pgdata:
+  forge-redisdata:

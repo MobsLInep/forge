@@ -1,0 +1,123 @@
+name: Release (desktop)
+
+# Build the Tauri desktop app for macOS, Windows, and Linux on a version tag and
+# publish the installers to a GitHub Release.
+#
+# Signing is best-effort: when the relevant secrets are configured the artifacts
+# are code-signed (and, for macOS, notarized) and updater artifacts + signatures
+# are emitted; when they aren't, the workflow still produces unsigned installers
+# so a fork can cut a release out of the box. See docs/desktop-builds.md for the
+# secret list and what each one costs.
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Allow a manual dry-run from the Actions tab (uploads to a draft release).
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Universal macOS binary (Apple Silicon + Intel).
+          - platform: macos-latest
+            target: universal-apple-darwin
+            args: "--target universal-apple-darwin"
+          - platform: ubuntu-22.04
+            target: ""
+            args: ""
+          - platform: windows-latest
+            target: ""
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+
+    env:
+      # linuxdeploy is itself an AppImage; extract-and-run avoids needing FUSE,
+      # which isn't always present on CI runners/containers (ignored off-Linux).
+      APPIMAGE_EXTRACT_AND_RUN: 1
+      # Tauri updater signing (generate with `pnpm --filter @forge/desktop tauri
+      # signer generate`). Empty when the secret is unset → unsigned build.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # Apple code-signing + notarization (macOS only; ignored elsewhere).
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux bundling dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            file \
+            build-essential \
+            libssl-dev
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          # Both arches for the macOS universal binary.
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Updater artifacts (latest.json + .sig) require a signing key, which would
+      # otherwise fail an unsigned build — so flip the flag on only when the key
+      # is present. python3 ships on every GitHub runner.
+      - name: Enable updater artifacts when signing is configured
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("apps/desktop/src-tauri/tauri.conf.json")
+          c = json.loads(p.read_text())
+          c["bundle"]["createUpdaterArtifacts"] = True
+          p.write_text(json.dumps(c, indent=2))
+          print("createUpdaterArtifacts = true")
+          PY
+
+      - name: Build & release desktop app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-dev' }}
+          releaseName: "forge ${{ github.ref_type == 'tag' && github.ref_name || 'dev build' }}"
+          releaseBody: "See the assets to download and install. Installers for macOS (.dmg), Windows (.msi/.exe), and Linux (.AppImage/.deb)."
+          releaseDraft: ${{ github.ref_type != 'tag' }}
+          prerelease: false
+          args: ${{ matrix.args }}

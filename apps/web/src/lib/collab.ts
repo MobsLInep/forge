@@ -151,6 +151,8 @@ function issueFromLive(id: string, fields: LiveFields, projectId: string): Issue
   return {
     id,
     project_id: projectId,
+    // Server-authoritative; a purely-live issue (no REST row yet) has no number.
+    number: 0,
     title: fields.title ?? 'Untitled',
     description: fields.description ?? null,
     status: fields.status ?? 'backlog',
@@ -177,6 +179,25 @@ export interface CollabProject {
   remove: (id: string) => void;
   /** Publish (via presence) which issue this user is currently editing. */
   setEditing: (issueId: string | null) => void;
+}
+
+/**
+ * Resolve the sync server's base WebSocket URL.
+ *
+ * `VITE_SYNC_BASE_URL=auto` (the production single-origin Docker build) derives
+ * `ws(s)://<current-host>` from `window.location`, so the same image works
+ * behind any hostname and over TLS — the web container's nginx reverse-proxies
+ * `/sync` to forge-sync. An explicit absolute base (the dev default
+ * `ws://localhost:8081`) is passed through unchanged; `undefined` lets the
+ * shared client fall back to its own default.
+ */
+function resolveSyncBase(): string | undefined {
+  const v = import.meta.env.VITE_SYNC_BASE_URL as string | undefined;
+  if (v === 'auto') {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}`;
+  }
+  return v;
 }
 
 export function useCollabProject(
@@ -212,7 +233,7 @@ export function useCollabProject(
     const refresh = () => setLiveFields(readLiveFields(issuesMap));
     issuesMap.observeDeep(refresh);
 
-    const syncBase = import.meta.env.VITE_SYNC_BASE_URL as string | undefined;
+    const syncBase = resolveSyncBase();
     const provider = new HocuspocusProvider({
       url: projectSyncUrl(pid, token, syncBase),
       name: `project:${pid}`,

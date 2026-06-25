@@ -14,6 +14,18 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# `tray-icon` enables the system tray; `image-png` lets us build the tray icon
+# from the bundled PNG.
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+log = "0.4"
+tauri-plugin-notification = "2"
+tauri-plugin-deep-link = "2"
+# single-instance forwards a second launch's argv (which carries the deep link
+# on Windows/Linux) to the running instance instead of opening a new window.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
+# The auto-updater applies only to the desktop bundles, never mobile.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
