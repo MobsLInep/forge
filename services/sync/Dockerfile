@@ -10,8 +10,11 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY services ./services
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/build/target \
+# sharing=locked: built in parallel with services/api/Dockerfile under one
+# `docker compose build`; they share these path-keyed cache mounts and otherwise
+# race on the registry's .cargo-ok markers ("File exists"). See api Dockerfile.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/build/target,sharing=locked \
     cargo build --release -p forge-sync --bin forge-sync && \
     cp target/release/forge-sync /usr/local/bin/forge-sync
 

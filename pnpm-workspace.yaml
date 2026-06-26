@@ -6,3 +6,24 @@ packages:
 # binary. Allow it explicitly so installs are non-interactive and reproducible.
 allowBuilds:
   esbuild: true
+
+# Force the patched cross-spawn (ReDoS GHSA-3xgq-45jj-v275) up the tree; it only
+# arrives transitively through the apps/docs (Nextra) toolchain.
+overrides:
+  cross-spawn: "^7.0.6"
+
+# High advisories that live ONLY in the non-shipped apps/docs (Nextra) site and
+# can't be patched without a Nextra v2->v3 / Next 15 migration. The docs build
+# renders only first-party MDX (no untrusted input) and is excluded from the
+# product `build`, so we accept these rather than gate CI on the docs toolchain:
+#   GHSA-h25m-26qc-wcjf, GHSA-q4gf-8mx6-v5v3, GHSA-8h8q-6873-q5fj,
+#   GHSA-c4j6-fc7j-m34r, GHSA-36qx-fr4f-26g5  -> next (DoS/SSRF/proxy-bypass)
+#   GHSA-g4xw-jxrg-5f6m                       -> next-mdx-remote (arbitrary code exec)
+auditConfig:
+  ignoreGhsas:
+    - "GHSA-h25m-26qc-wcjf"
+    - "GHSA-q4gf-8mx6-v5v3"
+    - "GHSA-8h8q-6873-q5fj"
+    - "GHSA-c4j6-fc7j-m34r"
+    - "GHSA-36qx-fr4f-26g5"
+    - "GHSA-g4xw-jxrg-5f6m"

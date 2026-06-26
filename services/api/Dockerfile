@@ -15,8 +15,12 @@ COPY services ./services
 
 # Cache the cargo registry and target dir across builds (BuildKit). The compiled
 # binary lives in the cache mount, so copy it out in the same layer.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/build/target \
+# sharing=locked: api and sync images build in parallel (docker compose build)
+# and share these cache mounts by target path; without a lock they race on the
+# registry's .cargo-ok markers ("File exists (os error 17)"). Locking serializes
+# the concurrent unpack while keeping the cache shared.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/build/target,sharing=locked \
     cargo build --release -p forge-api --bin forge-api && \
     cp target/release/forge-api /usr/local/bin/forge-api
 
