@@ -1,0 +1,54 @@
+# nginx for the forge all-in-one container (Dockerfile.allinone).
+#
+# Same single-origin topology as apps/web/nginx.conf, but: (1) listens on the
+# platform-injected ${PORT} (expanded by entrypoint.sh via envsubst — only
+# ${PORT} is substituted, the $host/$remote_addr/etc. nginx vars are left
+# intact), and (2) both backends are in THIS container, so upstreams are
+# 127.0.0.1 instead of compose service names.
+#   /api/  -> forge-api  (REST,      :8080, trailing slash strips the /api prefix)
+#   /sync  -> forge-sync (WebSocket, :8081, upgraded)
+
+server {
+    listen ${PORT};
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    client_max_body_size 10m;
+    gzip on;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
+    location /assets/ {
+        try_files $uri =404;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # REST API. Trailing slash on proxy_pass strips /api, so /api/health -> /health.
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Realtime sync (WebSocket upgrade). Path is preserved (/sync?...).
+    location /sync {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # WebSockets are long-lived; don't drop idle collaborators.
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
