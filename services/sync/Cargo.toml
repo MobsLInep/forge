@@ -35,6 +35,9 @@ futures-util = "0.3"
 
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
+    # rustls TLS so sync can reach TLS-only managed Postgres (sslmode=require),
+    # same as forge-api.
+    "tls-rustls",
     "postgres",
     "uuid",
     "chrono",

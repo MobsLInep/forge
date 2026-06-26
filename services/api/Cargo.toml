@@ -27,6 +27,9 @@ anyhow.workspace = true
 # Phase 1 additions: persistence, auth, validation.
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
+    # rustls (ring + webpki roots) so we can connect to TLS-only managed
+    # Postgres (Neon, Supabase, …) where the URL carries sslmode=require.
+    "tls-rustls",
     "postgres",
     "uuid",
     "chrono",
