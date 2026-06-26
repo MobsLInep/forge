@@ -4,7 +4,7 @@ name: Security
 # newly-published advisory against an unchanged tree is still caught.
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   schedule:
     - cron: "27 4 * * 1"

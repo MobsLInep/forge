@@ -5,7 +5,7 @@ name: E2E (multi-user, real stack)
 # it. Kept in its own workflow so the fast unit/lint CI isn't blocked on Docker.
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 concurrency:
