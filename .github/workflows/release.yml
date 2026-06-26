@@ -42,20 +42,51 @@ jobs:
       # linuxdeploy is itself an AppImage; extract-and-run avoids needing FUSE,
       # which isn't always present on CI runners/containers (ignored off-Linux).
       APPIMAGE_EXTRACT_AND_RUN: 1
+      # Tolerate flaky crates.io fetches on hosted runners.
+      CARGO_NET_RETRY: 10
+      CARGO_NET_GIT_FETCH_WITH_CLI: true
       # Tauri updater signing (generate with `pnpm --filter @forge/desktop tauri
-      # signer generate`). Empty when the secret is unset → unsigned build.
+      # signer generate`). Only consumed when updater artifacts are enabled (see
+      # below), which itself only happens when the key is present — so an empty
+      # value here is harmless.
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      # Apple code-signing + notarization (macOS only; ignored elsewhere).
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # NOTE: the Apple signing vars are deliberately NOT set here. Tauri's macOS
+      # bundler attempts to import a certificate whenever APPLE_CERTIFICATE is
+      # *present* (even empty), which fails an unsigned build. The step below
+      # sets them into the environment only when a real certificate secret
+      # exists, so the default run produces an unsigned .dmg.
 
     steps:
       - uses: actions/checkout@v4
+
+      # macOS signing + notarization, opt-in: only populate the APPLE_* env when
+      # a certificate secret is actually configured. Without it the build stays
+      # unsigned instead of failing on a bogus keychain import.
+      - name: Configure Apple code signing (when secrets present)
+        if: matrix.platform == 'macos-latest'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            {
+              echo "APPLE_CERTIFICATE<<__EOF__"; echo "$APPLE_CERTIFICATE"; echo "__EOF__"
+              echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+              echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+            } >> "$GITHUB_ENV"
+            echo "Apple signing configured."
+          else
+            echo "No APPLE_CERTIFICATE secret — building unsigned."
+          fi
 
       - name: Install Linux bundling dependencies
         if: matrix.platform == 'ubuntu-22.04'
