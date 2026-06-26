@@ -1,0 +1,23 @@
+{
+  "name": "@forge/docs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "forge documentation site (Nextra).",
+  "scripts": {
+    "dev": "next dev -p 3030",
+    "build": "next build",
+    "start": "next start -p 3030"
+  },
+  "dependencies": {
+    "next": "^14.2.15",
+    "nextra": "^2.13.4",
+    "nextra-theme-docs": "^2.13.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.5.0",
+    "@types/react": "^18.3.18",
+    "typescript": "^5.7.2"
+  }
+}

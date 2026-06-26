@@ -1,0 +1,103 @@
+---
+title: GitHub integration
+---
+
+# GitHub integration
+
+Link a project to a GitHub repo and your tickets update themselves: a PR or
+commit that references an issue moves that issue's status and feeds its activity
+log. It's **push-only** — forge stores **no GitHub access token**, only a
+per-repo webhook secret.
+
+## How it works
+
+1. You link a repo (`owner/repo`) to a project and get a generated webhook
+   secret.
+2. You add that secret to the repo's webhook in GitHub.
+3. GitHub POSTs events to forge. forge verifies the signature, dedupes
+   redeliveries, finds the issues referenced in the PR/commit, updates their
+   status, and appends an activity entry linking the commit or PR.
+
+Default status mapping (configurable per link):
+
+| GitHub event                                            | Issue status    |
+| ------------------------------------------------------- | --------------- |
+| PR opened / reopened, or a commit referencing the issue | **In progress** |
+| PR merged                                               | **Done**        |
+
+## Set it up
+
+### 1. Link the repo
+
+```sh
+curl -X PUT https://YOUR_HOST/api/workspaces/:wid/projects/:pid/github \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"repo": "your-org/your-repo"}'
+```
+
+The response includes a `webhook_secret` — **shown only once**. Copy it now;
+plain reads of the config omit it.
+
+You can also send configuration:
+
+```json
+{
+  "repo": "your-org/your-repo",
+  "ref_pattern": "forge-{n}",
+  "status_on_open": "in_progress",
+  "status_on_merge": "done",
+  "ai_summary": true
+}
+```
+
+`ref_pattern` controls how issues are named in commits/PRs — `{n}` is the
+per-project issue number, so `forge-{n}` matches `forge-123`.
+
+### 2. Add the webhook in GitHub
+
+In the repo: **Settings → Webhooks → Add webhook**.
+
+- **Payload URL:** `https://YOUR_HOST/api/github/webhook`
+- **Content type:** `application/json`
+- **Secret:** the `webhook_secret` from step 1
+- **Events:** at least _Pull requests_ and _Pushes_
+
+### 3. Reference issues from your work
+
+Put the ref in a PR title, PR body, branch name, or commit message:
+
+```
+git commit -m "fix safari session drops (forge-123)"
+```
+
+Open a PR that mentions `forge-123` and the issue moves to **in progress**; merge
+it and the issue moves to **done** — each with an activity-log entry linking the
+PR.
+
+## AI summary of a merge
+
+When `ai_summary` is enabled, a merged PR's title, body and diff-stats (all from
+the webhook payload — **no GitHub API call, no token**) go through forge's AI
+engine, and a one-paragraph summary of what changed is appended to the issue's
+activity. It's best-effort: if the summary fails, the webhook still succeeds.
+
+## Security model
+
+- The webhook is authenticated by its **HMAC-SHA256 signature**
+  (`X-Hub-Signature-256`), verified in constant time over the raw body. A forged
+  or missing signature is rejected with `401` **before any side effect**.
+- Redeliveries are **idempotent** — deduped on `X-GitHub-Delivery`, and the
+  status transitions are idempotent anyway.
+- References are resolved **only within the linked project**, so an invented
+  `forge-999` is ignored.
+- forge stores **no GitHub token**. A leaked link can at worst forge events for
+  that one repo (and only with the secret); it can never act on your GitHub
+  account.
+
+## Managing the link
+
+- `GET /workspaces/:wid/projects/:pid/github` — returns the config (secret omitted).
+- `DELETE /workspaces/:wid/projects/:pid/github` — unlinks (owner only).
+- `GET /workspaces/:wid/projects/:pid/issues/:iid/activity` — the per-issue
+  activity log, newest first.

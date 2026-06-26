@@ -11,7 +11,9 @@
   },
   "scripts": {
     "dev": "pnpm --filter @forge/web dev",
-    "build": "pnpm -r --filter=!@forge/desktop build",
+    "build": "pnpm -r --filter=!@forge/desktop --filter=!@forge/docs build",
+    "docs:dev": "pnpm --filter @forge/docs dev",
+    "docs:build": "pnpm --filter @forge/docs build",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",

@@ -1,0 +1,71 @@
+---
+title: The AI features
+---
+
+# The AI features
+
+AI in forge does the project-management busywork a small team has no PM for. It's
+**all server-side** — the browser only ever sends inputs and receives structured,
+validated results, so any provider key stays in the API process — and it runs
+**key-less by default**.
+
+## The three features
+
+### Brain-dump → issues
+
+Paste a messy note and forge turns it into proposed issues. For example:
+
+> auth is flaky on safari, users get logged out · need dark mode before launch ·
+> the export button 500s on big projects
+
+…becomes a list of schema-validated issues, each with a title, priority, labels
+and any dependencies between them. You **review and edit before anything is
+committed** — nothing is created behind your back. Surfaced from the `⌘K` command
+palette.
+
+### Smart triage
+
+On an issue, forge suggests a priority, labels and an assignee as **accept/reject
+chips**. Suggestions are **grounded against your real workspace**: labels are
+filtered to ones that actually exist, and a suggested assignee is confirmed to be
+a member. You apply only what you agree with.
+
+### What's at risk
+
+A grounded, one-paragraph read on what's slipping. Every claim references a real
+issue by a short ref (`i1`, `i2`, …) that maps to a real id server-side. If the
+model invents a ref, it's dropped; a claim left without support is discarded —
+so a summary can **never cite an issue that doesn't exist**.
+
+## Key-less by default
+
+forge needs **no AI key**. Every feature talks to an `AiProvider` trait, and the
+default is a `FallbackProvider` — a prioritized chain tried in order, falling
+through on the first error:
+
+1. **Anthropic** — _only if_ `ANTHROPIC_API_KEY` is set; prepended to the chain,
+   and the key never leaves the server.
+2. **Five free, key-less models** across three independent backends:
+   Pollinations (`openai`, `mistral`), g4f.dev (`gpt-4o-mini`, `deepseek-v3`),
+   and a local Ollama (`llama3.2`).
+3. **A deterministic mock**, always last — so a request can never hard-fail, and
+   dev / CI / offline need no network at all.
+
+Because the answering provider isn't known until the call returns, the result
+carries which provider actually answered, and the UI badges it accordingly
+("AI · demo" for the mock, otherwise "AI · _provider_"). Set `FORGE_AI_OFFLINE=1`
+to collapse the chain to just the mock — fast and deterministic, which is what
+the test suite and CI use.
+
+## Validation & grounding
+
+forge never trusts raw model output:
+
+- **Brain-dump** output is parsed and validated (non-empty issues, in-range
+  dependency indices). On malformed output the model is nudged once and retried,
+  then a clean error rather than a leaked payload.
+- **Triage** suggestions are filtered to real labels and confirmed members.
+- **Risk** claims are dropped unless they cite a real issue.
+
+The grounding functions are pure and unit-tested. The upshot: AI can suggest, but
+it can't fabricate data or act on your behalf.

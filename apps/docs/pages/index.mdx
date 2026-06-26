@@ -1,0 +1,50 @@
+---
+title: Overview
+---
+
+# forge documentation
+
+**forge is the issue tracker for teams too small to have a project manager.**
+
+It's an AI-native, keyboard-first work-management app for solo devs and small
+teams. One shared frontend ships as **both** a web app and a native desktop app,
+backed by a Rust REST API and a real-time CRDT sync server. AI is woven into the
+workflow — and it runs **key-less by default**, so it works the moment you start
+it, offline included.
+
+<img
+  src="/forge-demo.gif"
+  alt="A messy note becoming triaged issues, then two people editing a board live"
+  style={{ borderRadius: '12px', marginTop: '1.5rem', width: '100%', maxWidth: '760px' }}
+/>
+
+## Start here
+
+- **[Quickstart](/quickstart)** — self-host the full stack in three commands, or
+  download the desktop app.
+- **[Concepts](/concepts)** — the data model (workspaces, projects, issues), the
+  realtime collaboration model, and the AI features.
+- **[Guides](/guides/github-integration)** — GitHub integration, keyboard
+  shortcuts, and deploying behind a domain.
+- **[Architecture](/architecture)** — how the pieces fit together, with a diagram.
+
+## Why forge
+
+Jira and Linear assume an organization has a **project manager** to groom the
+backlog, set priorities, and chase what's slipping. Small teams don't have that
+person — so the backlog rots and the tool becomes overhead.
+
+forge does that busywork for you:
+
+- **Brain-dump → issues** — paste a messy note, get schema-validated issues with
+  priorities, labels and dependencies to review.
+- **Smart triage** — accept/reject chips for priority, labels and assignee,
+  grounded against your real workspace.
+- **What's at risk** — a grounded summary where every claim cites a real issue.
+
+All of it keyboard-first (`⌘K` for everything), fast (Rust + CRDTs), and yours
+(self-host, or download a native build).
+
+> **No AI key required.** forge fans out across free, key-less models and ends in
+> a deterministic offline mock, so AI assist always works — no signup, no key, no
+> cost. An Anthropic key, if you set one, stays on the server and is used first.

@@ -1,0 +1,72 @@
+---
+title: The realtime model
+---
+
+# The realtime model
+
+Boards and issues in forge are collaborative in real time. Two people can reorder
+the same board and edit the same issue at once, and it just merges — no "someone
+else is editing, try again." This page explains how.
+
+## CRDTs, not locks
+
+forge uses **Yjs** — a CRDT (conflict-free replicated data type) library — for
+the live layer. Each project is one Yjs document (a "room", `project:<uuid>`). A
+root map holds one entry per issue with its mutable fields: title, description,
+status, priority, assignee, and the fractional `order_key`.
+
+Because it's a CRDT, concurrent edits converge automatically:
+
+- **Different fields, different cards** merge with no interaction at all.
+- **The same field** resolves last-writer-wins, deterministically on every peer.
+- **Reordering** rewrites only `order_key`, and each drag computes a key
+  _between_ its neighbours — so two people reordering different cards never
+  clobber each other.
+
+## Transport
+
+The sync server (`forge-sync`) serves a single WebSocket endpoint and speaks the
+Yjs / Hocuspocus-V2 protocol. The web client connects with
+`@hocuspocus/provider`. Authorization happens at the WebSocket **upgrade**: the
+client passes its JWT and the target document as query params, and the server
+verifies the token (same secret as the API) and confirms you're a member of that
+project's workspace before the connection is established. Non-members and unknown
+projects both get a `403`.
+
+## Presence
+
+Live presence — the avatars in the toolbar, the connection dot, and the
+"who's editing this card" indicators — rides Yjs **awareness**. Each client
+publishes a small ephemeral blob (`{ user, editingIssueId }`); the server just
+forwards it and keeps no presence state of its own.
+
+## Source of truth & reconciliation
+
+Two stores, with a clear division of labour:
+
+- **Postgres (relational tables) = the durable record** for existence and
+  immutable fields (which issues exist, their labels, timestamps). The REST API
+  and list views read from here. Creating and deleting issues goes through REST;
+  the client then reflects the change into the Yjs doc so peers see it live.
+- **Yjs = the live editing & ordering layer.** On settle (debounced, and on
+  shutdown) the sync server snapshots the document to Postgres — so CRDT state
+  survives a restart and keeps merging — **and writes the mutable issue fields
+  through to the relational `issues` table**. A room loads from its snapshot if
+  one exists, otherwise it seeds from the relational rows.
+
+## Offline / mock mode
+
+With `VITE_FORGE_MOCK=1` (no sync server), the client falls back to plain REST
+mutations and shows "Offline". This keeps the end-to-end tests and offline
+screenshots working without a backend.
+
+## Scaling out (the documented path)
+
+Today, rooms live in one process's memory and fan out via an in-process broadcast
+channel, so a given project is pinned to a single sync instance. A load test puts
+the single-instance fan-out in the low hundreds of concurrent clients with
+sub-10ms latency. To scale horizontally, the documented path is **y/hub-style
+fanout over Redis streams**: each instance subscribes to a project's stream,
+publishes local updates, and applies remote ones — turning the registry into a
+shared bus so any instance can serve any room. Persistence and write-through stay
+exactly as they are. (Redis is already provisioned for this.)

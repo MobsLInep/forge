@@ -1,0 +1,38 @@
+name: 💡 Feature request
+description: Suggest an idea or improvement for forge.
+labels: ['enhancement', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing: please skim the [roadmap](https://github.com/MobsLInep/forge#roadmap)
+        and the **v1 scope boundary** in `CLAUDE.md` — some things (mobile apps,
+        billing, a plugin marketplace) are intentionally out of scope for now.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Start with the pain, not the solution. Who hits it, and when?
+      placeholder: As a 2-person team, I can't see what shipped this week without…
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What would you like forge to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, or how you work around it today.
+  - type: checkboxes
+    id: fit
+    attributes:
+      label: Fit
+      options:
+        - label: This serves the small-team / solo-dev wedge (not enterprise PM features).
+        - label: I checked it isn't already on the roadmap or in an existing issue.
+        - label: I'd be willing to help build it.

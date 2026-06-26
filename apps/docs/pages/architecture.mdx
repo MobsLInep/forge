@@ -1,0 +1,83 @@
+---
+title: Architecture
+---
+
+# Architecture
+
+forge is one shared frontend, two Rust services, Postgres + Redis, and a
+server-side AI layer behind a provider seam.
+
+<img
+  src="/architecture.svg"
+  alt="forge architecture: a shared React frontend (web + Tauri desktop) talks to a Rust API over REST and a Rust sync server over WebSockets; the API calls a server-side AI layer, and GitHub webhooks drive issue status; Postgres and Redis back the services"
+  style={{ marginTop: '1.5rem', width: '100%', maxWidth: '820px' }}
+/>
+
+## The pieces
+
+### One frontend, two targets
+
+`apps/web` is the single React + TypeScript frontend. It ships to the browser
+**and** to a native desktop window via `apps/desktop`, a thin Tauri 2 shell that
+loads the exact same web build. Anything platform-specific (tray, notifications,
+`forge://` deep links, auto-update) is **feature-detected at runtime**, never
+forked — so the web build is byte-for-byte the same whether it runs in Chrome or
+in the desktop app. `packages/shared` provides the typed REST client and types
+used by both.
+
+### Rust services
+
+- **forge-api** (Axum) — the REST API: Argon2 + JWT auth with a workspace-scoping
+  extractor, workspace-scoped CRUD, the GitHub webhook handler, the AI endpoints,
+  rate limiting, structured logging, and telemetry.
+- **forge-sync** (Axum) — the realtime server: a Yjs / Hocuspocus-V2 CRDT engine
+  with auth at the WebSocket upgrade, presence over awareness, and debounced
+  write-through to Postgres.
+
+The two share a JWT secret, so a token minted by the API authorizes a sync
+connection.
+
+### Data
+
+- **Postgres** is the durable record (issue existence, immutable fields,
+  timestamps) and also stores Yjs document snapshots so CRDT state survives
+  restarts.
+- **Redis** backs caching and presence, and is the provisioned substrate for the
+  documented horizontal scale-out of the sync layer.
+
+### The AI layer
+
+All AI logic is **server-side**, behind the `AiProvider` trait. The default is a
+**key-less fallback chain** — free models (Pollinations, g4f, Ollama) ending in a
+deterministic mock — with an Anthropic provider prepended only if a key is set.
+The browser sends inputs and receives structured, validated, grounded results;
+no provider key ever reaches the client.
+
+### GitHub
+
+A project can link a repo; GitHub then POSTs HMAC-signed webhooks that forge
+verifies, dedupes, and turns into issue-status transitions and activity-log
+entries. forge stores **no GitHub token** — the integration is push-only.
+
+## Request paths
+
+- **REST / HTTPS** — the frontend talks to `forge-api` for auth, CRUD, AI
+  requests, and reads. In production this is the `/api` path on the single origin.
+- **WebSocket (Yjs)** — the frontend talks to `forge-sync` for live editing,
+  ordering, and presence. In production this is the `/sync` path, upgraded.
+- **Webhook** — GitHub talks to `forge-api` at `/github/webhook`, authenticated
+  by signature rather than a bearer token.
+
+## Dig deeper
+
+The canonical, always-current architecture reference is
+[`CLAUDE.md`](https://github.com/MobsLInep/forge/blob/main/CLAUDE.md) in the repo
+root — it documents the realtime reconciliation model, the AI grounding rules,
+the GitHub integration, and the packaging/deploy setup in full, and is updated in
+the same change whenever the architecture changes.
+
+Concept pages here:
+
+- [Workspaces, projects & issues](/concepts/workspaces-projects-issues)
+- [The realtime model](/concepts/realtime)
+- [The AI features](/concepts/ai)

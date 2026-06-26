@@ -7,6 +7,11 @@ dist/
 build/
 *.tsbuildinfo
 
+# Next.js (docs site — apps/docs)
+.next/
+apps/docs/out/
+next-env.d.ts
+
 # Rust
 target/
 

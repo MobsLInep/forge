@@ -1,0 +1,82 @@
+---
+title: Quickstart
+---
+
+# Quickstart
+
+Two ways to run forge: **self-host** the full stack with Docker, or **download**
+the desktop app. Self-hosting gives you the API, sync server and web app on one
+origin; the desktop app is a native window over that same web frontend.
+
+## Self-host in three commands
+
+You need **Docker** and **Docker Compose**. Nothing else — not even an AI key.
+
+```sh
+git clone https://github.com/MobsLInep/forge && cd forge
+sed "s|change-me-to-a-long-random-string|$(openssl rand -hex 32)|" .env.prod.example > .env.prod
+docker compose -f docker-compose.prod.yml --env-file .env.prod up --build
+```
+
+The second line generates a random `JWT_SECRET` (the only required value) and
+writes `.env.prod`. When the stack is up, open:
+
+```
+http://localhost:8088
+```
+
+Register the first user and you're in. Everything is served from a **single
+origin**: nginx in the web container reverse-proxies `/api` to the REST API and
+`/sync` (WebSocket-upgraded) to the sync server, so there's **no CORS** to
+configure and TLS terminates in one place.
+
+> **What's running?** Five containers: `forge-web` (the only one with a published
+> port), `forge-api`, `forge-sync`, Postgres, and Redis. Startup is
+> healthcheck-ordered (Postgres → api/sync → web).
+
+To stop: `Ctrl-C`. To tear down including volumes: `docker compose -f
+docker-compose.prod.yml --env-file .env.prod down -v`.
+
+For a real deployment behind a domain with TLS, see
+**[Deploying](/guides/deploying)**.
+
+## Download the desktop app
+
+Prefer a native app? Grab an installer from
+[**GitHub Releases**](https://github.com/MobsLInep/forge/releases/latest):
+
+| OS      | Format                                     |
+| ------- | ------------------------------------------ |
+| macOS   | `.dmg` (universal — Apple Silicon + Intel) |
+| Windows | `.msi` / `.exe` (NSIS)                     |
+| Linux   | `.AppImage` / `.deb`                       |
+
+It's the same frontend in a Tauri 2 shell, plus a system tray, native
+notifications for assignments and @mentions, and `forge://` deep links — all
+feature-detected, so nothing about the web build changes. The app points at the
+forge backend you're running. See [desktop builds](https://github.com/MobsLInep/forge/blob/main/docs/desktop-builds.md)
+for details and code-signing notes.
+
+## Run it for development
+
+Working on forge itself? Run the pieces directly:
+
+```sh
+pnpm install                 # JS deps (Node ≥ 20, pnpm ≥ 11)
+cp .env.example .env
+docker compose up -d         # Postgres + Redis for dev
+
+pnpm dev                     # web app   → http://localhost:5173
+cargo run -p forge-api       # REST API  → http://localhost:8080
+cargo run -p forge-sync      # sync      → ws://localhost:8081/sync
+```
+
+No backend at all? `VITE_FORGE_MOCK=1 pnpm dev` runs the frontend fully offline
+with mocked data and a mock AI provider. See
+[CONTRIBUTING.md](https://github.com/MobsLInep/forge/blob/main/CONTRIBUTING.md).
+
+## Next steps
+
+- Learn the [concepts](/concepts) — workspaces, projects, issues, realtime, AI.
+- Wire up [GitHub integration](/guides/github-integration) so PRs move your tickets.
+- Master the [keyboard shortcuts](/guides/keyboard-shortcuts).

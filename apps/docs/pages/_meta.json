@@ -1,0 +1,21 @@
+{
+  "index": "Overview",
+  "quickstart": "Quickstart",
+  "concepts": "Concepts",
+  "guides": "Guides",
+  "architecture": "Architecture",
+  "-- links": {
+    "type": "separator",
+    "title": "Links"
+  },
+  "github": {
+    "title": "GitHub ↗",
+    "href": "https://github.com/MobsLInep/forge",
+    "newWindow": true
+  },
+  "download": {
+    "title": "Download ↗",
+    "href": "https://github.com/MobsLInep/forge/releases/latest",
+    "newWindow": true
+  }
+}

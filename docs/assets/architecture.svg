@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620" font-family="ui-sans-serif, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .lbl   { fill:#e9ecf1; font-size:15px; font-weight:600; }
+      .sub   { fill:#838d9b; font-size:11.5px; }
+      .tag   { fill:#a7afbc; font-size:11px; font-weight:600; letter-spacing:.06em; }
+      .edge  { stroke:#434b59; stroke-width:1.6; fill:none; }
+      .edgew { stroke:#f0641e; stroke-width:1.6; fill:none; stroke-dasharray:5 4; }
+      .elbl  { fill:#646d7b; font-size:10.5px; }
+    </style>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0 0 L8 4.5 L0 9 z" fill="#434b59"/>
+    </marker>
+    <marker id="arrw" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0 0 L8 4.5 L0 9 z" fill="#f0641e"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="620" fill="#0a0c0f"/>
+  <text x="32" y="40" class="lbl" font-size="18">forge — architecture</text>
+  <text x="32" y="60" class="sub">One shared frontend ships as web + desktop. A Rust API and a realtime sync server back it.</text>
+
+  <!-- CLIENT band -->
+  <rect x="32" y="84" width="836" height="132" rx="14" fill="#0e1116" stroke="#262c36"/>
+  <text x="50" y="108" class="tag">CLIENTS · one React + TypeScript frontend (apps/web)</text>
+
+  <rect x="56" y="124" width="250" height="76" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="72" y="152" class="lbl">Web app</text>
+  <text x="72" y="172" class="sub">Vite · Tailwind · TanStack</text>
+  <text x="72" y="189" class="sub">Cmd-K palette · board / list</text>
+
+  <rect x="325" y="124" width="250" height="76" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="341" y="152" class="lbl">Tauri 2 desktop shell</text>
+  <text x="341" y="172" class="sub">loads the same web build</text>
+  <text x="341" y="189" class="sub">tray · notifications · forge:// </text>
+
+  <rect x="594" y="124" width="250" height="76" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="610" y="152" class="lbl">@forge/shared</text>
+  <text x="610" y="172" class="sub">typed REST client + types</text>
+  <text x="610" y="189" class="sub">used by both targets</text>
+
+  <!-- edges client -> services -->
+  <path class="edge" d="M181 200 L181 270" marker-end="url(#arr)"/>
+  <text x="190" y="240" class="elbl">REST / HTTPS</text>
+  <path class="edge" d="M450 200 L450 270" marker-end="url(#arr)"/>
+  <text x="459" y="240" class="elbl">WebSocket (Yjs)</text>
+
+  <!-- SERVICES band -->
+  <rect x="32" y="276" width="540" height="150" rx="14" fill="#0e1116" stroke="#262c36"/>
+  <text x="50" y="300" class="tag">SERVICES · Rust (Axum)</text>
+
+  <rect x="56" y="316" width="232" height="92" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="72" y="344" class="lbl">forge-api</text>
+  <text x="72" y="364" class="sub">REST · Argon2 + JWT auth</text>
+  <text x="72" y="381" class="sub">workspace-scoped CRUD</text>
+  <text x="72" y="398" class="sub">GitHub webhooks · rate limit</text>
+
+  <rect x="312" y="316" width="236" height="92" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="328" y="344" class="lbl">forge-sync</text>
+  <text x="328" y="364" class="sub">Hocuspocus-V2 / Yjs CRDT</text>
+  <text x="328" y="381" class="sub">presence (awareness)</text>
+  <text x="328" y="398" class="sub">debounced write-through</text>
+
+  <!-- AI layer -->
+  <rect x="594" y="276" width="274" height="150" rx="14" fill="#0e1116" stroke="#262c36"/>
+  <text x="612" y="300" class="tag">AI LAYER · server-side only</text>
+  <rect x="612" y="316" width="238" height="92" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="628" y="344" class="lbl">AiEngine · AiProvider</text>
+  <text x="628" y="364" class="sub">key-less fallback chain →</text>
+  <text x="628" y="381" class="sub">Pollinations · g4f · Ollama</text>
+  <text x="628" y="398" class="sub">Anthropic (opt) · mock (CI)</text>
+
+  <!-- api -> ai (routed under the services band so it clears forge-sync) -->
+  <path class="edgew" d="M232 408 L232 452 L712 452 L712 426" marker-end="url(#arrw)"/>
+  <rect x="300" y="444" width="316" height="17" rx="4" fill="#0e1116"/>
+  <text x="312" y="456" class="elbl" fill="#b5481a">forge-api → AiEngine · brain-dump · triage · risk</text>
+
+  <!-- api -> sync (shared JWT secret) -->
+  <path class="edge" d="M288 388 L312 388"/>
+
+  <!-- edges services -> data -->
+  <path class="edge" d="M172 408 L172 486" marker-end="url(#arr)"/>
+  <path class="edge" d="M430 408 L300 486" marker-end="url(#arr)"/>
+  <path class="edge" d="M470 408 L560 486" marker-end="url(#arr)"/>
+
+  <!-- DATA band -->
+  <rect x="32" y="492" width="540" height="104" rx="14" fill="#0e1116" stroke="#262c36"/>
+  <text x="50" y="516" class="tag">DATA</text>
+
+  <rect x="56" y="528" width="232" height="54" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="72" y="551" class="lbl">Postgres</text>
+  <text x="72" y="570" class="sub">durable record · Yjs snapshots</text>
+
+  <rect x="312" y="528" width="236" height="54" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="328" y="551" class="lbl">Redis</text>
+  <text x="328" y="570" class="sub">cache · presence · scale-up bus</text>
+
+  <text x="612" y="520" class="tag">EXTERNAL</text>
+  <rect x="594" y="528" width="274" height="54" rx="10" fill="#13161c" stroke="#323945"/>
+  <text x="610" y="551" class="lbl">GitHub</text>
+  <text x="610" y="570" class="sub">HMAC webhooks → auto status</text>
+  <path class="edge" d="M731 528 L731 460 L548 388" marker-end="url(#arr)"/>
+</svg>

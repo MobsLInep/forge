@@ -1,0 +1,95 @@
+---
+title: Deploying
+---
+
+# Deploying
+
+forge ships as containers and runs as a single published origin. This guide
+covers a real deployment; for a first local run, start with the
+[Quickstart](/quickstart).
+
+## The shape of a deploy
+
+`docker-compose.prod.yml` runs five services:
+
+- **forge-web** — the built SPA on nginx. **The only service with a published
+  port.** Its nginx reverse-proxies `/api/` to the API and `/sync` (WebSocket
+  upgraded) to the sync server.
+- **forge-api** — the Rust REST API.
+- **forge-sync** — the Rust realtime server.
+- **Postgres** and **Redis**.
+
+Because everything is behind one origin, there's **no CORS** to configure and TLS
+terminates once. The web image is origin-agnostic — built with
+`VITE_API_BASE_URL=/api` and `VITE_SYNC_BASE_URL=auto`, so the client derives
+`wss://<host>/sync` at runtime and the same image works behind any hostname or
+TLS terminator without a rebuild.
+
+## Bring it up
+
+```sh
+cp .env.prod.example .env.prod
+# edit .env.prod — at minimum set JWT_SECRET (openssl rand -hex 32)
+docker compose -f docker-compose.prod.yml --env-file .env.prod up --build -d
+```
+
+Startup is healthcheck-ordered: Postgres becomes healthy, then api/sync, then
+web. Check it:
+
+```sh
+curl -s http://localhost:8088/api/health    # {"status":"ok",...}
+```
+
+## Configuration
+
+The important environment variables (full list in `.env.prod.example`):
+
+| Variable             | Service      | Notes                                                       |
+| -------------------- | ------------ | ----------------------------------------------------------- |
+| `JWT_SECRET`         | api, sync    | **Required.** Long random value, identical for both.        |
+| `WEB_PORT`           | web          | Host port the app is published on (default `8088`).         |
+| `POSTGRES_*`         | postgres/api | Database credentials.                                       |
+| `VITE_API_BASE_URL`  | web (build)  | `/api` for single-origin; an absolute URL for split-origin. |
+| `VITE_SYNC_BASE_URL` | web (build)  | `auto` derives the WS URL at runtime.                       |
+| `FORGE_PUBLIC_URL`   | api          | Public origin; used to show the GitHub webhook URL.         |
+| `ANTHROPIC_API_KEY`  | api          | Optional. If set, prepended to the AI chain.                |
+| `FORGE_AI_OFFLINE`   | api          | Set to `1` to always use the deterministic mock.            |
+| `GITHUB_OAUTH_*`     | api          | For GitHub OAuth sign-in.                                   |
+| `FORGE_RATE_LIMIT*`  | api          | Tune the per-caller rate limiter.                           |
+| `FORGE_TELEMETRY`    | api          | Set to `1` to expose PII-free metrics at `/metrics`.        |
+
+## Behind a domain with TLS
+
+Put forge behind a reverse proxy / TLS terminator (Caddy, nginx, Traefik, or a
+cloud LB) pointed at the published `WEB_PORT`. Because the client uses relative
+`/api` and an `auto` sync URL, no rebuild is needed — just set `FORGE_PUBLIC_URL`
+to your public origin so the GitHub webhook URL is shown correctly.
+
+A minimal Caddy example:
+
+```caddy
+forge.example.com {
+  reverse_proxy localhost:8088
+}
+```
+
+## Production hardening (built in)
+
+- **Rate limiting** — per-caller fixed-window budgets (a general budget and a
+  tighter AI budget), returning `429` + `Retry-After`, keyed by a hash of the
+  token. Tune with `FORGE_RATE_LIMIT*`.
+- **Structured logging** — every request carries an `x-request-id` span.
+- **Telemetry** — opt-in and PII-free, at `/metrics`, hidden unless
+  `FORGE_TELEMETRY=1`.
+
+See [SECURITY.md](https://github.com/MobsLInep/forge/blob/main/SECURITY.md) and
+[THREAT_MODEL.md](https://github.com/MobsLInep/forge/blob/main/THREAT_MODEL.md).
+
+## CI/CD
+
+- `deploy.yml` builds and pushes `forge-{api,sync,web}` images to GHCR on `main`
+  and tags.
+- `release.yml` builds signed desktop installers for macOS/Windows/Linux on a
+  `v*` tag and publishes them to a GitHub Release.
+
+Full details: [docs/deployment.md](https://github.com/MobsLInep/forge/blob/main/docs/deployment.md).

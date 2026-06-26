@@ -1,0 +1,65 @@
+---
+title: Workspaces, projects & issues
+---
+
+# Workspaces, projects & issues
+
+forge's data model is small on purpose. Three nouns carry the product.
+
+## Workspaces
+
+A **workspace** is the unit of membership and isolation. Every user belongs to
+one or more workspaces, and **all data is workspace-scoped** — projects, issues,
+labels and comments all live inside a workspace, and the API enforces that you
+can only ever read or write data in a workspace you're a member of.
+
+This scoping isn't a convention; it's an extractor on the server. A request for
+`/workspaces/:wid/...` is rejected unless the authenticated user is a member of
+`:wid`, so substituting another workspace's id with a valid token gets you a
+`403`, not someone else's data.
+
+## Projects
+
+A **project** groups issues — typically one per repo, product area, or stream of
+work. A project can optionally link to a **GitHub repo** so commits and PRs drive
+issue status automatically (see [GitHub integration](/guides/github-integration)).
+
+Each project also maintains a per-project sequential issue **number**, so an
+issue can be named `forge-123` in a commit message or PR title and resolved back
+to the right issue — only within that project, so an invented `forge-999` is
+simply ignored.
+
+## Issues
+
+An **issue** is the atom of work. It has:
+
+- **Title** and **description**
+- **Status** — backlog, todo, in progress, done, canceled
+- **Priority** — none, low, medium, high, urgent
+- **Assignee** — a member of the workspace
+- **Labels** — workspace-defined tags
+- **Comments** and an **activity log**
+- An **order key** — a fractional index used to position the issue on a board or
+  list
+
+### Ordering that doesn't clobber
+
+Issues are ordered with a **fractional index** rather than an integer position.
+A reorder computes a key _between_ the two neighbours of the drop target and
+writes only that one field. Because two people dragging different cards produce
+different in-between keys, their reorders merge cleanly — there's no global
+"positions" array to fight over. The same scheme works identically in the REST
+API and in the realtime layer.
+
+## Views
+
+The same issues render as a **list** or a **board** (grouped by status). Both are
+keyboard-driven: `j`/`k` to move the selection, `c` to create, `s`/`p`/`a` to set
+status/priority/assignee, `b`/`l` to switch views. Press `?` for the full
+cheatsheet, or see [keyboard shortcuts](/guides/keyboard-shortcuts).
+
+## How it's stored
+
+The relational tables in **Postgres** are the durable record for existence and
+immutable fields. The _live_ editing and ordering layer is a CRDT — see
+[the realtime model](/concepts/realtime) for how the two reconcile.

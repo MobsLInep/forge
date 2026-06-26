@@ -1,0 +1,76 @@
+name: 🐛 Bug report
+description: Something in forge isn't working the way it should.
+labels: ['bug', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug! Please search
+        [existing issues](https://github.com/MobsLInep/forge/issues) first.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug, and what you expected instead.
+      placeholder: When I drag a card between columns, the order resets after a refresh…
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that reliably triggers it.
+      value: |
+        1. Go to …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of forge?
+      options:
+        - Web app (apps/web)
+        - Desktop app (apps/desktop)
+        - API (services/api)
+        - Realtime sync (services/sync)
+        - AI assist
+        - GitHub integration
+        - Deploy / self-host
+        - Docs
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: How are you running forge?
+      options:
+        - Self-hosted (docker-compose.prod.yml)
+        - Desktop app (downloaded installer)
+        - Local dev (pnpm dev / cargo run)
+        - Offline mock (VITE_FORGE_MOCK=1)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag, or the commit SHA you're on.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS + browser (for web), or OS (for desktop). Relevant logs help.
+      placeholder: macOS 14.5, Chrome 126 / Windows 11, desktop .msi
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / screenshots
+      description: Console output, server logs (`RUST_LOG=debug`), or screenshots.
+      render: shell
