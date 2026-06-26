@@ -26,6 +26,33 @@ pub struct Config {
     /// default (see `crate::ai::provider`); when this key *is* set, the Anthropic
     /// model is prepended to the fallback chain. The key never leaves the server.
     pub anthropic: Option<AnthropicConfig>,
+    /// Rate-limiting policy (see `crate::rate_limit`).
+    pub rate_limit: RateLimitConfig,
+    /// Expose the Prometheus `/metrics` endpoint. Off by default (opt-in,
+    /// no-PII). Set via `FORGE_TELEMETRY`.
+    pub telemetry_enabled: bool,
+}
+
+/// Fixed-window rate-limit policy. A general budget guards the whole API; a
+/// tighter one guards the comparatively expensive AI endpoints. Both are per
+/// caller-identity, per `window_secs`.
+#[derive(Clone)]
+pub struct RateLimitConfig {
+    pub enabled: bool,
+    pub window_secs: u64,
+    pub general_per_window: u32,
+    pub ai_per_window: u32,
+}
+
+impl Default for RateLimitConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            window_secs: 60,
+            general_per_window: 300,
+            ai_per_window: 20,
+        }
+    }
 }
 
 /// Anthropic API access for AI-native assist. The key never leaves the server —
@@ -96,6 +123,29 @@ impl Config {
 
         let bind_addr = env::var("API_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
 
+        let parse_flag = |name: &str, default: bool| {
+            env::var(name)
+                .ok()
+                .map(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
+                .unwrap_or(default)
+        };
+        let parse_u32 = |name: &str, default: u32| {
+            env::var(name)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .filter(|n| *n > 0)
+                .unwrap_or(default)
+        };
+        let defaults = RateLimitConfig::default();
+        let rate_limit = RateLimitConfig {
+            // Rate limiting is on by default; FORGE_RATE_LIMIT=0 disables it.
+            enabled: parse_flag("FORGE_RATE_LIMIT", true),
+            window_secs: defaults.window_secs,
+            general_per_window: parse_u32("FORGE_RATE_LIMIT_RPM", defaults.general_per_window),
+            ai_per_window: parse_u32("FORGE_AI_RATE_LIMIT_RPM", defaults.ai_per_window),
+        };
+        let telemetry_enabled = parse_flag("FORGE_TELEMETRY", false);
+
         Ok(Self {
             database_url,
             jwt_secret,
@@ -105,6 +155,8 @@ impl Config {
             github,
             ai_offline,
             anthropic,
+            rate_limit,
+            telemetry_enabled,
         })
     }
 }

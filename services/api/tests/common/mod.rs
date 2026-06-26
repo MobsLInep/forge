@@ -23,7 +23,11 @@ use sqlx::Executor;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use forge_api::{app, config::Config, connect_pool, run_migrations, AppState};
+use forge_api::{
+    app,
+    config::{Config, RateLimitConfig},
+    connect_pool, run_migrations, AppState,
+};
 
 pub struct TestApp {
     router: Router,
@@ -32,6 +36,13 @@ pub struct TestApp {
 impl TestApp {
     /// Create an isolated database + router for one test.
     pub async fn spawn() -> TestApp {
+        Self::spawn_with(|_| {}).await
+    }
+
+    /// Like [`TestApp::spawn`] but lets a test tweak the [`Config`] before the
+    /// router is built — used to exercise the rate-limit and telemetry toggles
+    /// the default harness leaves off so the rest of the suite is unaffected.
+    pub async fn spawn_with(customize: impl FnOnce(&mut Config)) -> TestApp {
         let base = env::var("TEST_DATABASE_URL")
             .unwrap_or_else(|_| "postgres://forge:forge@localhost:5432/forge".to_string());
 
@@ -51,7 +62,7 @@ impl TestApp {
         let pool = connect_pool(&test_url).await.expect("connect to test db");
         run_migrations(&pool).await.expect("run migrations");
 
-        let config = Config {
+        let mut config = Config {
             database_url: test_url,
             jwt_secret: "integration-test-secret".to_string(),
             jwt_ttl_secs: 3600,
@@ -62,7 +73,16 @@ impl TestApp {
             // grounded fixtures and must never touch the network or a real model.
             ai_offline: true,
             anthropic: None,
+            // Default off so the rest of the suite (which fires many requests per
+            // test under one token) isn't throttled; the rate-limit test opts in.
+            rate_limit: RateLimitConfig {
+                enabled: false,
+                ..RateLimitConfig::default()
+            },
+            // On by default so the telemetry test can read `/metrics`.
+            telemetry_enabled: true,
         };
+        customize(&mut config);
         let state = AppState::new(pool, config);
         let router = app(state);
         TestApp { router }
@@ -98,6 +118,60 @@ impl TestApp {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null)
         };
         (status, value)
+    }
+
+    /// Like [`TestApp::call`] but also returns the response headers, so tests
+    /// can assert on `Retry-After`, `x-request-id`, etc. `allow(dead_code)`
+    /// because not every test binary exercises headers.
+    #[allow(dead_code)]
+    pub async fn call_headers(
+        &self,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, axum::http::HeaderMap, Value) {
+        let mut builder = Request::builder().method(method).uri(uri);
+        if let Some(t) = token {
+            builder = builder.header(AUTHORIZATION, format!("Bearer {t}"));
+        }
+        let request = match body {
+            Some(b) => builder
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&b).unwrap()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let value = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+        };
+        (status, headers, value)
+    }
+
+    /// Issue a request and return the body as raw text (for non-JSON responses
+    /// like the Prometheus `/metrics` exposition).
+    #[allow(dead_code)]
+    pub async fn call_text(
+        &self,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+    ) -> (StatusCode, String) {
+        let mut builder = Request::builder().method(method).uri(uri);
+        if let Some(t) = token {
+            builder = builder.header(AUTHORIZATION, format!("Bearer {t}"));
+        }
+        let request = builder.body(Body::empty()).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// Issue a request with arbitrary headers and a raw body — used to simulate

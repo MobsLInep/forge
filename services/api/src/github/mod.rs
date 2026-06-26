@@ -401,6 +401,7 @@ async fn webhook(
     headers: HeaderMap,
     body: Bytes,
 ) -> AppResult<(StatusCode, Json<WebhookResult>)> {
+    state.telemetry.webhooks_received.inc();
     let event = header_str(&headers, "x-github-event").unwrap_or_default();
     let delivery = header_str(&headers, "x-github-delivery").unwrap_or_default();
 
@@ -422,6 +423,7 @@ async fn webhook(
     // Authenticate the delivery.
     let signature = header_str(&headers, "x-hub-signature-256").unwrap_or_default();
     if !verify_signature(&link.webhook_secret, &body, &signature) {
+        state.telemetry.webhooks_rejected.inc();
         return Err(AppError::Unauthorized);
     }
 

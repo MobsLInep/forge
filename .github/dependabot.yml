@@ -1,0 +1,38 @@
+# Dependabot keeps dependencies patched across every ecosystem forge uses:
+# Rust (Cargo workspace), JS (pnpm workspace), GitHub Actions, and the Docker
+# base images. Security updates are opened automatically; these schedules cover
+# routine version bumps. Grouped to keep PR volume manageable.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      rust-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      js-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directories:
+      - "/services/api"
+      - "/services/sync"
+      - "/apps/web"
+    schedule:
+      interval: weekly

@@ -23,6 +23,10 @@ pub enum AppError {
     NotFound(&'static str),
     #[error("{0}")]
     Conflict(String),
+    /// The caller exceeded a rate limit. Carries the number of seconds the
+    /// client should wait before retrying (surfaced as a `Retry-After` header).
+    #[error("rate limit exceeded")]
+    RateLimited { retry_after_secs: u64 },
     /// An upstream dependency (e.g. the Anthropic API) failed or returned
     /// something we can't use. Unlike [`AppError::Internal`], the message is
     /// safe to show the client (it never contains secrets or raw upstream
@@ -48,6 +52,11 @@ impl AppError {
             AppError::Forbidden => (StatusCode::FORBIDDEN, "forbidden", self.to_string()),
             AppError::NotFound(_) => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
             AppError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
+            AppError::RateLimited { .. } => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "rate limit exceeded; slow down".to_string(),
+            ),
             AppError::Upstream(m) => (StatusCode::BAD_GATEWAY, "upstream", m.clone()),
             AppError::Internal(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -74,14 +83,24 @@ impl IntoResponse for AppError {
         if let AppError::Internal(err) = &self {
             tracing::error!(error = ?err, "internal error");
         }
+        let retry_after = match &self {
+            AppError::RateLimited { retry_after_secs } => Some(*retry_after_secs),
+            _ => None,
+        };
         let (status, code, message) = self.parts();
-        (
+        let mut response = (
             status,
             Json(ErrorBody {
                 error: ErrorDetail { code, message },
             }),
         )
-            .into_response()
+            .into_response();
+        if let Some(secs) = retry_after {
+            if let Ok(value) = secs.to_string().parse() {
+                response.headers_mut().insert("retry-after", value);
+            }
+        }
+        response
     }
 }
 

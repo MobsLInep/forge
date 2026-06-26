@@ -267,13 +267,20 @@ pub struct YClient {
 impl YClient {
     /// Connect, authenticate (via the URL), and pull the current document state.
     pub async fn connect(server: &TestServer, token: &str) -> YClient {
-        let (ws, _) = tokio_tungstenite::connect_async(server.ws_url(token))
+        Self::connect_raw(server.ws_url(token), server.seed.room.clone()).await
+    }
+
+    /// Connect from owned URL + room strings (no borrow of the server), so many
+    /// clients can be driven from independent spawned tasks — used by the load
+    /// test where one server fans out to a fleet of concurrent connections.
+    pub async fn connect_raw(url: String, room: String) -> YClient {
+        let (ws, _) = tokio_tungstenite::connect_async(url)
             .await
             .expect("ws connect");
         let mut client = YClient {
             ws,
             doc: Doc::new(),
-            room: server.seed.room.clone(),
+            room,
         };
         client.sync().await;
         client

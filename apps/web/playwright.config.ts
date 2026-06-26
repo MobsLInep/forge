@@ -9,6 +9,9 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
+  // The real-stack multi-user spec runs against a live backend via its own
+  // config (`playwright.realstack.config.ts`), not this mock dev server.
+  testIgnore: /realstack\.spec\.ts/,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

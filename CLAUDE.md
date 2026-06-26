@@ -73,6 +73,25 @@ forge/
   `/sync`, no CORS), healthcheck-ordered. CI gains `release.yml` (signed cross-OS
   desktop artifacts → GitHub Release on tag) and `deploy.yml` (images → GHCR). See
   **Packaging & deploy** below and `docs/deployment.md` + `docs/desktop-builds.md`.
+- **Phase 7 — Production hardening (done).** Make forge production-solid without
+  new product features. _Backend coverage_ rose with a dedicated security suite
+  (`services/api/tests/security.rs`): cross-workspace/cross-project isolation
+  under valid-token id substitution, forged/expired/malformed JWT rejection,
+  rate-limit behaviour, telemetry, and webhook fail-closed. _Hardening:_ a
+  per-caller fixed-window **rate limiter** (`src/rate_limit.rs`: a general budget
+  + a tighter AI budget, `429` + `Retry-After`, keyed by a *hash* of the token,
+  config via `FORGE_RATE_LIMIT*`), **structured logging** with an `x-request-id`
+  span per request (`routes::request_context`), and **opt-in, PII-free
+  telemetry** at `/metrics` (`src/telemetry.rs`, hidden unless
+  `FORGE_TELEMETRY=1`). _Sync load test_ (`services/sync/tests/load.rs`): N
+  concurrent Yjs clients on one project, asserting convergence + sub-10ms fan-out
+  into the low hundreds, documenting the single-instance ceiling where y/hub
+  becomes necessary. _E2e:_ a real-stack multi-user Playwright happy path
+  (`apps/web/e2e/multiuser.realstack.spec.ts` + `playwright.realstack.config.ts`,
+  CI `e2e.yml`). _Supply chain & CI:_ `codeql.yml` (TS + Actions), `security.yml`
+  (`cargo audit`, `pnpm audit`, `llvm-cov` coverage), and `.github/dependabot.yml`.
+  _Docs:_ `SECURITY.md`, `THREAT_MODEL.md`, and `docs/phase7-quality.md`
+  (coverage / load / lint evidence).
 
 ## Realtime architecture (Phase 3)
 

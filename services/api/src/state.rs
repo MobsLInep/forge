@@ -6,6 +6,7 @@ use sqlx::PgPool;
 
 use crate::ai::AiEngine;
 use crate::config::Config;
+use crate::telemetry::Telemetry;
 
 /// Cheap to clone (the pool is an `Arc` internally, the AI engine is wrapped in
 /// one), so it's used directly as the Axum router state.
@@ -17,6 +18,8 @@ pub struct AppState {
     /// Anthropic-backed provider when a key is configured, otherwise a
     /// deterministic mock so the API runs offline. See [`crate::ai`].
     pub ai: Arc<AiEngine>,
+    /// Aggregate, no-PII service counters (Phase 7). See [`crate::telemetry`].
+    pub telemetry: Arc<Telemetry>,
 }
 
 impl AppState {
@@ -24,6 +27,12 @@ impl AppState {
     /// Anthropic configuration (real when keyed, mock otherwise).
     pub fn new(pool: PgPool, config: Config) -> Self {
         let ai = Arc::new(AiEngine::from_config(&config));
-        Self { pool, config, ai }
+        let telemetry = Arc::new(Telemetry::new(config.telemetry_enabled));
+        Self {
+            pool,
+            config,
+            ai,
+            telemetry,
+        }
     }
 }

@@ -11,8 +11,10 @@ pub mod error;
 pub mod github;
 pub mod models;
 pub mod order;
+pub mod rate_limit;
 pub mod routes;
 pub mod state;
+pub mod telemetry;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;

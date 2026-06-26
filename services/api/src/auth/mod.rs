@@ -36,16 +36,10 @@ impl AuthUser {
     pub fn id(&self) -> Uuid {
         self.0.id
     }
-}
 
-#[async_trait]
-impl FromRequestParts<AppState> for AuthUser {
-    type Rejection = AppError;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
+    /// Verify the bearer token and load the (still-existing) user. Split out so
+    /// the extractor can record an `auth_failures` telemetry tick on rejection.
+    async fn authenticate(parts: &Parts, state: &AppState) -> Result<Self, AppError> {
         let header = parts
             .headers
             .get(AUTHORIZATION)
@@ -71,6 +65,27 @@ impl FromRequestParts<AppState> for AuthUser {
         .ok_or(AppError::Unauthorized)?;
 
         Ok(AuthUser(user))
+    }
+}
+
+#[async_trait]
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        match Self::authenticate(parts, state).await {
+            Ok(user) => Ok(user),
+            Err(err) => {
+                // Count rejected authentications (no identifying detail recorded).
+                if matches!(err, AppError::Unauthorized) {
+                    state.telemetry.auth_failures.inc();
+                }
+                Err(err)
+            }
+        }
     }
 }
 
